@@ -19,12 +19,13 @@
     next: svg('<path d="M9 5l7 7-7 7"/>'), back: svg('<path d="M15 5l-7 7 7 7"/>'), down: svg('<path d="M6 9l6 6 6-6"/>'),
     pen: svg('<path d="M4 20l1-4L16.5 4.5l3 3L8 19z"/>'), crown: svg('<path fill="currentColor" d="M4 18L2.8 7.5l5 3.6L12 4.5l4.2 6.6 5-3.6L20 18z"/>'),
     pile: svg('<rect x="4" y="6" width="10" height="14" rx="1.5"/><path d="M9 6l.6-2.4 9.8 2.3-3 12.2L14 17.4"/>'),
+    bin: svg('<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.2 10.5v5.5M13.8 10.5v5.5"/>'),
     cam: svg('<path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.4"/>'),
   };
 
   /* ---------- state ---------- */
   const fresh = () => ({
-    v: 1, lang: null, o: { promo: true, deluxe: false, extra: false, items: false },
+    v: 1, lang: null, o: { promo: true, deluxe: false, extra: false, items: false, history: true },
     seats: [{ name: null, hand: [] }, { name: null, hand: [] }], pile: [], cur: 0,
   });
   let S = fresh();
@@ -32,6 +33,9 @@
   let ask = null;             /* Claude, where this page can reach it */
   let eye = null;             /* the card reader that the installed app brings along */
   let sending = null;         /* a scan that is running */
+  let past = [];              /* the match history: finished rounds, oldest first; neither list nor rounds are changed, only replaced */
+  let table = null;           /* the round on the table, as it last stood with at least one full hand */
+  let view = null;            /* the old round that is being drawn, if any */
   const web = window.FR.web;  /* set by the version for the home screen (web.js) */
 
   /* Accepts anything that was ever saved and keeps what makes sense. */
@@ -49,6 +53,7 @@
         pick: !PICKERS.includes(e.k) ? null : e.pick === null ? null
           : e.pick && CARDS[e.pick.card] ? { card: e.pick.card, ...(e.pick.suit ? { suit: String(e.pick.suit) } : {}) } : 'auto',
       })),
+      ...(p && Array.isArray(p.counted) ? { counted: p.counted.map(String) } : {}),       /* this hand is in the match history already */
     }));
     if (!s.seats.length) s.seats = fresh().seats;
     s.pile = (Array.isArray(raw.pile) ? raw.pile : []).filter((k) => CARDS[k] && CARDS[k].s !== 'item' && fine(k));
@@ -77,7 +82,7 @@
   const tileName = (k) => esc(CARDS[k][lang()]).replace(/\|/g, '&shy;');
   const seatName = (i) => S.seats[i].name || t('seat', { n: i + 1 });
   const badge = (i) => (i === 'pile' ? t('discard')[0] : S.seats[i].name ? [...S.seats[i].name][0] : String(i + 1));
-  const suitOf = (k) => (CARDS[k].s === 'item' ? 'item' : engine.suitOf(k, { extra: S.o.extra }));
+  const suitOf = (k) => (CARDS[k].s === 'item' ? 'item' : engine.suitOf(k, { extra: (view || S.o).extra }));
   const tally = (list) => {
     const n = new Map();
     for (const c of list) {
@@ -96,18 +101,19 @@
     const key = JSON.stringify([hand, o]);
     if (R[i] && R[i].key === key) return;
     const r = R[i] = { key, picks: {}, res: null, busy: false };
-    const finish = (b) => { r.picks = b ? b.picks : {}; r.res = engine.score(settle(hand, r.picks), o); };
-    if (!hand.some((e) => e.pick === 'auto')) { finish(null); return; }
+    const fill = (b) => { r.picks = b ? b.picks : {}; r.res = engine.score(settle(hand, r.picks), o); };
+    if (!hand.some((e) => e.pick === 'auto')) { fill(null); return; }
     const steps = engine.search(hand, o);
-    const work = () => {
-      const until = performance.now() + 30;
+    const work = (time) => {
+      const until = performance.now() + time;
       let s;
       do s = steps.next(); while (!s.done && performance.now() < until);
-      finish(s.value);
+      fill(s.value);
       r.busy = !s.done;
-      if (r.busy) setTimeout(() => { if (R[i] === r) { work(); render(); } }, 0);
+      if (r.busy) setTimeout(() => { if (R[i] === r && r.busy) { work(30); render(); } }, 0);
     };
-    work();
+    r.end = () => work(Infinity);
+    work(30);
   }
   const cardsOf = (i) => S.seats[i].hand.filter((e) => CARDS[e.k].s !== 'item');
   const sizeOf = (i, more) => engine.handSize(S.seats[i].hand.map((e) => e.k).concat(more || []), { extra: S.o.extra });
@@ -148,10 +154,113 @@
   }
   /* Runs a change that can be taken back from the message it leaves. */
   function undoable(change, message) {
-    const before = JSON.stringify(S);
+    const before = JSON.stringify(S), old = [past, table];
     change();
     render();
-    say(message(), t('undo'), () => { S = clean(JSON.parse(before)); render(); });
+    say(message(), t('undo'), () => { S = clean(JSON.parse(before)); keep(...old); render(); });
+  }
+
+  /* ---------- match history: keeping the rounds ----------
+     A round goes into the history when a new one is started. Whoever empties the hands one by one instead gets the same result, unless
+     the cards were only just entered: then somebody is correcting a mistake. */
+  const PAST = 'fantasy-realms-history', TABLE = 'fantasy-realms-round';
+  const SETTLED = 3 * 60e3, MOST = 2e6;                /* milliseconds; characters, which is well below what browsers allow */
+  const many = (k, n) => t(n === 1 ? k + '1' : k, { n });
+  const keysOf = (h) => h.cards.map(([k]) => k);
+  /* Whether these cards still lie at this seat, give or take a few. */
+  const still = (keys, s) => !!s && keys.filter((k) => s.hand.some((e) => e.k === k)).length * 2 >= keys.length;
+  const whole = (h, { extra }) => keysOf(h).filter((k) => CARDS[k].s !== 'item').length >= engine.handSize(keysOf(h), { extra }).min;
+  const settled = () => Date.now() - table.at >= SETTLED;
+
+  let seen = null;            /* the history as text, as it was last read or written */
+  const read = (k) => { try { return localStorage.getItem(k); } catch (e) { return undefined; } };
+  const parse = (text) => { try { return JSON.parse(text); } catch (e) { return null; } };
+  /* The storage has the last word: the app may be open twice. */
+  function sync() {
+    const text = read(PAST);
+    if (text === undefined || text === seen) return;
+    seen = text;
+    const rounds = parse(text);
+    past = (Array.isArray(rounds) ? rounds : []).map(cleanRound).filter(Boolean);
+  }
+  /* Sets both and saves what is new. */
+  function keep(rounds, open) {
+    if (rounds !== past) { past = rounds; savePast(); }
+    if (open === table) return;
+    table = open;
+    try { if (open) localStorage.setItem(TABLE, JSON.stringify(open)); else localStorage.removeItem(TABLE); } catch (e) { /* as above */ }
+  }
+  /* When there is no more room, the oldest rounds go. */
+  function savePast() {
+    const text = past.length ? JSON.stringify(past) : null;
+    try {
+      if (text === null) localStorage.removeItem(PAST);
+      else if (text.length > MOST) throw new Error('too long');
+      else localStorage.setItem(PAST, text);
+      seen = text;
+    } catch (e) {
+      if (past.length < 100) return;                 /* nothing can be saved here: it lasts until the app is closed */
+      past = past.slice(Math.ceil(past.length / 20));
+      savePast();
+    }
+  }
+  function cleanRound(r) {
+    if (!r || !Number.isFinite(r.at) || !Array.isArray(r.hands)) return null;
+    const hands = r.hands.filter((h) => h && Array.isArray(h.cards) && Number.isFinite(h.total)).map((h) => ({
+      name: typeof h.name === 'string' && h.name ? h.name.slice(0, 40) : null, seat: Math.max(0, h.seat | 0), total: h.total, base: +h.base || 0,
+      cards: h.cards.filter((c) => Array.isArray(c) && CARDS[c[0]]).map(([k, card, suit]) => (CARDS[card] ? [k, card, ...(TEXT.en.suits[suit] ? [suit] : [])] : [k])),
+    })).filter((h) => h.cards.length);
+    if (!hands.length) return null;
+    return { id: Number.isFinite(r.id) ? r.id : r.at, at: r.at, players: Math.max(hands.length, r.players | 0), extra: !!r.extra, deluxe: !!r.deluxe,
+      pile: (Array.isArray(r.pile) ? r.pile : []).filter((k) => CARDS[k]), hands };
+  }
+
+  /* The round on the table is over. Hands that stay where they are must not count again in the next one. */
+  function finish() {
+    if (!table) return;
+    for (const h of table.hands) if (still(keysOf(h), S.seats[h.seat])) S.seats[h.seat].counted = keysOf(h);
+    sync();
+    keep([...past.filter((r) => r.id !== table.id), table], null);
+  }
+  /* The same while its hands still lie there: a search for the best choice that is still running comes to its end first. */
+  function finishNow() {
+    const busy = R.filter((r) => r.busy);
+    if (table && busy.length) { for (const r of busy) r.end(); record(); }
+    finish();
+  }
+  /* A player goes: from a finished round nobody is taken out any more, from one still being entered the hand is. */
+  function leave(i) {
+    if (!table) return;
+    if (over() || settled()) { finishNow(); return; }
+    const hands = table.hands.filter((h) => h.seat !== i).map((h) => (h.seat > i ? { ...h, seat: h.seat - 1 } : h));
+    keep(past, hands.some((h) => whole(h, table)) ? { ...table, hands } : null);
+  }
+  /* Runs after every change and keeps the round on the table up to date. */
+  function record() {
+    for (const s of S.seats) if (s.counted && !still(s.counted, s)) delete s.counted;
+    if (!S.o.history) return;
+    if (table) {
+      const swept = table.hands.length > 1 && !S.seats.some((s) => s.hand.length);
+      const gone = table.hands.some((h) => whole(h, table) && !still(keysOf(h), S.seats[h.seat]));
+      if (swept || (gone && settled())) finish();
+    }
+    const hands = S.seats.map((s, seat) => {
+      const old = table && table.hands.find((h) => h.seat === seat && whole(h, table));
+      /* When a card is out of a full hand, another one will follow. Until then the hand stays as it was. */
+      const cards = old && !complete(seat) ? old.cards : s.counted ? []
+        : settle(s.hand, R[seat].picks).map(({ k, pick }) => (pick ? [k, pick.card, ...(pick.suit ? [pick.suit] : [])] : [k]));
+      const { total, base } = engine.score(picked({ cards }), options());
+      return { name: s.name, seat, total, base, cards };
+    }).filter((h) => h.cards.length);
+    if (!hands.some((h) => whole(h, S.o))) return;
+    const now = { players: S.seats.length, extra: S.o.extra, deluxe: S.o.deluxe, pile: [...S.pile], hands };
+    const cards = (r) => JSON.stringify(r.hands.map((h) => [h.seat, keysOf(h)]));
+    const all = (r) => JSON.stringify([r.players, r.extra, r.deluxe, r.pile, r.hands]);
+    if (table && all(table) === all(now)) return;
+    const at = table && cards(table) === cards(now) ? table.at : Date.now();
+    let id = table ? table.id : at;
+    while (!table && past.some((r) => r.id === id)) id++;
+    keep(past, { id, at, ...now });
   }
 
   /* ---------- drawing ---------- */
@@ -164,11 +273,12 @@
     const wasHidden = document.body.classList.contains('points');
     document.body.classList.toggle('points', points);
     $('title').textContent = t('title');
-    for (const [id, k] of [['scan', 'scan'], ['again', 'newRound'], ['set', 'settings']]) { $(id).title = t(k); $(id).setAttribute('aria-label', t(k)); }
+    for (const [id, k] of [['scan', 'scan'], ['log', 'history'], ['again', 'newRound'], ['set', 'settings']]) { $(id).title = t(k); $(id).setAttribute('aria-label', t(k)); }
     $('scan').hidden = !(ask || eye);
+    $('log').hidden = !S.o.history;
     drawSeats(); drawDeck(); drawDock(); drawSheet();
     if (wasHidden && !points) fit($('deck'));
-    save();
+    record(); save();
   }
 
   function drawSeats() {
@@ -255,7 +365,7 @@
   function reason(c, p) {
     if (p[1].length) return tally(p[1]);
     if (p[2]) return t(p[2] === 'leader' ? 'noLeader' : 'noWizard');
-    const n = S.seats.length - 1;
+    const n = (view ? view.players : S.seats.length) - 1;
     return { elvenArchers: t('noWeather'), worldTree: t('allSuits'), jester: t('allOdd'), genie: n === 1 ? t('others1') : t('others', { n }), spyglass: t('twoPlayers'), treasureChest: t('fourItems') }[c.k] || '';
   }
   function cardRow(c, seat, r, hint) {
@@ -268,7 +378,7 @@
     let more = '';
     if (PICKERS.includes(c.k)) {
       const auto = entry.pick === 'auto', pick = auto ? r.picks[c.k] : entry.pick;
-      more = `<button class="pick" data-pick="${c.k}"><span>${esc(effect(c.k, pick))}<small>${auto ? (r.busy ? t('thinking') : t('auto')) : t('manual')}</small></span>${ICON.down}</button>`;
+      more = view ? `<p class="why"><b>${esc(effect(c.k, pick))}</b></p>` : `<button class="pick" data-pick="${c.k}"><span>${esc(effect(c.k, pick))}<small>${auto ? (r.busy ? t('thinking') : t('auto')) : t('manual')}</small></span>${ICON.down}</button>`;
     }
     if (c === hint) more = `<p class="note">${t('emptyPile')}</p><button class="btn quiet" data-do="pile">${t('addPile')}</button>`;
     return `<li class="card ${c.suit}${c.out ? ' out' : ''}"><span class="chip num">${num(c.v)}</span><div><h3>${esc(nm(c.k))}</h3>` +
@@ -305,12 +415,12 @@
   function hush() { clearTimeout(timer); $('toast').hidden = true; }
 
   /* ---------- dialogs ---------- */
-  let onPress = null, onShut = null;
-  function open(title, body, press, shut) {
+  let onPress = null, onShut = null, goBack = null;
+  function open(title, body, press, shut, back) {
     hush();
     document.body.append($('toast'));
-    onPress = press; onShut = shut || null;
-    dlg.innerHTML = `<div class="dlg"><header><h2>${esc(title)}</h2><button class="tool" data-do="shut" aria-label="${t('close')}">${ICON.x}</button></header>${body}</div>`;
+    onPress = press; onShut = shut || null; goBack = back || null;
+    dlg.innerHTML = `<div class="dlg"><header>${back ? `<button class="tool" data-do="back" aria-label="${t('goBack')}">${ICON.back}</button>` : ''}<h2>${esc(title)}</h2><button class="tool" data-do="shut" aria-label="${t('close')}">${ICON.x}</button></header>${body}</div>`;
     if (!dlg.open) dlg.showModal();
     dlg.scrollTop = 0;
     fit(dlg);
@@ -318,14 +428,14 @@
   const shut = () => { if (dlg.open) dlg.close(); };
   dlg.addEventListener('close', () => {
     document.body.append($('toast'));
-    const f = onShut; onPress = onShut = null; dlg.innerHTML = '';
+    const f = onShut; onPress = onShut = goBack = null; dlg.innerHTML = '';
     if (f) f();
   });
   dlg.addEventListener('click', (e) => {
     if (e.target === dlg) { shut(); return; }
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.do === 'shut') shut(); else if (onPress) onPress(b, e);
+    if (b.dataset.do === 'shut') shut(); else if (b.dataset.do === 'back' && goBack) goBack(); else if (onPress) onPress(b, e);
   });
 
   function openSeat(i) {
@@ -335,7 +445,7 @@
       if (b.dataset.do !== 'out') return;
       const name = seatName(i);
       onShut = null; shut();
-      undoable(() => { S.seats.splice(i, 1); R = []; S.cur = Math.min(i, S.seats.length - 1); }, () => t('removed', { name }));
+      undoable(() => { leave(i); S.seats.splice(i, 1); R = []; S.cur = Math.min(i, S.seats.length - 1); }, () => t('removed', { name }));
     });
     const box = $('seatname');
     box.oninput = () => { S.seats[i].name = box.value.trim() || null; render(); };
@@ -346,20 +456,122 @@
     const sw = (k, label, sub) => `<label class="sw"><span>${t(label)}<small>${t(sub)}</small></span><input type="checkbox" id="opt-${k}" data-opt="${k}" ${S.o[k] ? 'checked' : ''}></label>`;
     open(t('settings'), `<div><h3>${t('language')}</h3><div class="seg"><button data-lang="de" aria-pressed="${lang() === 'de'}">Deutsch</button><button data-lang="en" aria-pressed="${lang() === 'en'}">English</button></div></div>` +
       `<div><h3>${t('inPlay')}</h3>${sw('promo', 'promo', 'promoSub')}${S.o.promo ? sw('deluxe', 'deluxe', 'deluxeSub') : ''}${sw('extra', 'extra', 'extraSub')}${sw('items', 'items', 'itemsSub')}</div>` +
+      `<div><h3>${t('history')}</h3><label class="sw"><span>${t('historyOn')}<small>${S.o.history || !past.length ? t('historySub') : many('historyOff', past.length)}</small></span><input type="checkbox" id="opt-history" data-opt="history" ${S.o.history ? 'checked' : ''}></label>` +
+      `${past.length ? `<div class="row"><button class="btn quiet" data-do="wipe">${t('wipe')}</button></div>` : ''}</div>` +
       (web && !web.home ? `<button class="btn" data-do="home">${t('home')}</button>` : '') + `<button class="btn quiet" data-do="reset">${t('reset')}</button><p class="fine">${t('about')}${eye ? ' ' + t('aboutEye') : ''}</p>`,
     (b) => {
       if (b.dataset.lang) { S.lang = b.dataset.lang; render(); openSettings(); }
       if (b.dataset.do === 'home') openHome();
-      if (b.dataset.do === 'reset') { shut(); undoable(() => { S = { ...fresh(), lang: S.lang, o: S.o }; R = []; points = false; }, () => t('resetDone')); }
+      if (b.dataset.do === 'wipe') openWipe(openSettings);
+      if (b.dataset.do === 'reset') { shut(); undoable(() => { finishNow(); S = { ...fresh(), lang: S.lang, o: S.o }; R = []; points = false; }, () => t('resetDone')); }
     });
     for (const box of dlg.querySelectorAll('[data-opt]')) {
       box.onchange = () => {
-        S.o[box.dataset.opt] = box.checked;
+        const which = box.dataset.opt, y = dlg.scrollTop;
+        S.o[which] = box.checked;
         S = clean(S);
+        if (which === 'history' && !box.checked) keep(past, null);
         render();
-        if (box.dataset.opt === 'promo') openSettings();
+        if (which === 'promo' || which === 'history') { openSettings(); dlg.scrollTop = y; $('opt-' + which).focus({ preventScroll: true }); }
       };
     }
+  }
+
+  /* ---------- match history: looking at it ---------- */
+  const formats = new Map();
+  function date(at, how) {
+    const place = (navigator.languages || []).find((l) => l.toLowerCase().startsWith(lang())) || { de: 'de-DE', en: 'en-GB' }[lang()];
+    const key = place + JSON.stringify(how);
+    if (!formats.has(key)) formats.set(key, new Intl.DateTimeFormat(place, how));
+    return formats.get(key).format(at);
+  }
+  const clock = (at) => date(at, { timeStyle: 'short' });
+  const dayOf = (at) => new Date(at).toDateString();
+  function dayName(at) {
+    const now = new Date(), year = new Date(at).getFullYear() === now.getFullYear() ? {} : { year: 'numeric' };
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const word = dayOf(at) === dayOf(now) ? t('today') : dayOf(at) === dayOf(yesterday) ? t('yesterday') : date(at, { weekday: 'long' });
+    return `${word}, ${date(at, { day: 'numeric', month: 'long', ...year })}`;
+  }
+  const who = (h) => h.name || t('seat', { n: h.seat + 1 });
+  const byPoints = (r) => [...r.hands].sort((a, b) => b.total - a.total || a.base - b.base);
+  const won = (list, h) => list.length > 1 && h.total === list[0].total && h.base === list[0].base;
+  const picked = (h) => h.cards.map(([k, card, suit]) => ({ k, pick: card ? { card, ...(suit ? { suit } : {}) } : null }));
+  const replay = (r, h) => engine.score(picked(h), { extra: r.extra, deluxePhoenix: r.deluxe, players: r.players, discard: r.pile });
+
+  function oneRound(r, n) {
+    const list = byPoints(r), open = r === table, done = !open || over(), time = clock(r.at);
+    return `<div class="past"><div class="when"><span>${open ? t('current') : t('round', { n })}, ${time}</span>` +
+      `${open ? '' : `<button class="tool" data-del="${r.id}" title="${t('delRound')}" aria-label="${t('delRound')}, ${time}">${ICON.bin}</button>`}</div>` +
+      list.map((h) => {
+        const { cards, items } = replay(r, h);
+        return `<button class="play" data-id="${r.id}" data-seat="${h.seat}" aria-label="${esc(t('showHand', { name: who(h), n: num(h.total) }))}">` +
+          `<span class="who">${done && won(list, h) ? ICON.crown : ''}<span>${esc(who(h))}</span></span>` +
+          `<span class="slots">${cards.concat(items).map((c) => `<span class="slot ${c.suit}${c.out ? ' out' : ''}">${num(c.v)}</span>`).join('')}</span><span class="num">${num(h.total)}</span></button>`;
+      }).join('') + '</div>';
+  }
+  function oneDay(day, rounds, unfolded) {
+    const sums = new Map();
+    for (const r of rounds) {
+      if (r === table && !over()) continue;
+      const list = byPoints(r);
+      for (const h of list) {
+        const x = sums.get(who(h)) || { n: 0, won: 0 };
+        x.n += h.total; x.won += won(list, h);
+        sums.set(who(h), x);
+      }
+    }
+    const total = [...sums].sort((a, b) => b[1].n - a[1].n).map(([name, x], i) => `<span><b>${esc(name)} ${num(x.n)}</b>${x.won ? ` (${many('wins', x.won)})` : ''}${i < sums.size - 1 ? ',' : ''}</span>`).join(' ');
+    return `<section class="day"><button class="fold" data-day="${day}" aria-expanded="${unfolded}"><span class="name">${dayName(rounds[0].at)}</span><span class="n">${many('rounds', rounds.length)}</span>${ICON.down}` +
+      `${total && (!unfolded || rounds.length > 1) ? `<span class="total">${total}</span>` : ''}</button>${unfolded ? rounds.map((r, i) => oneRound(r, rounds.length - i)).join('') : ''}</section>`;
+  }
+  /* Newest day first and unfolded; "unfolded" and "top" lead back to where one was. */
+  function openHistory(unfolded, top) {
+    sync(); record(); save();
+    const days = new Map();
+    for (const r of [...past, ...(table ? [table] : [])].sort((a, b) => b.at - a.at)) days.set(dayOf(r.at), [...(days.get(dayOf(r.at)) || []), r]);
+    if (!unfolded) unfolded = new Set([...days.keys()].slice(0, 1));
+    const again = () => openHistory(unfolded, dlg.scrollTop);
+    open(t('history'), days.size ? `<p class="hint">${t('tapHand')}</p>` + [...days].map(([day, rounds]) => oneDay(day, rounds, unfolded.has(day))).join('') +
+      (past.length ? `<div class="row"><button class="btn quiet" data-do="wipe">${t('wipe')}</button></div>` : '') : `<p class="empty">${t('pastEmpty')}</p>`,
+    (b) => {
+      const at = dlg.scrollTop, back = () => openHistory(unfolded, at);
+      if (b.dataset.day) {
+        const { day } = b.dataset;
+        if (!unfolded.delete(day)) unfolded.add(day);
+        b.parentNode.outerHTML = oneDay(day, days.get(day), unfolded.has(day));
+        dlg.querySelector(`[data-day="${day}"]`).focus({ preventScroll: true });
+      }
+      if (b.dataset.do === 'wipe') openWipe(back);
+      if (b.dataset.id) openHand([...past, table].find((r) => r && r.id === +b.dataset.id), +b.dataset.seat, back);
+      if (b.dataset.del) {
+        const old = past;
+        keep(past.filter((r) => r.id !== +b.dataset.del), table);
+        again();
+        say(t('delDone'), t('undo'), () => { keep(old, table); if (dlg.open) again(); });
+      }
+    });
+    dlg.scrollTop = top || 0;
+  }
+  /* One hand of an old round, card by card. */
+  function openHand(r, seat, back) {
+    const h = r.hands.find((x) => x.seat === seat), res = replay(r, h);
+    view = r;
+    const rows = res.cards.concat(res.items).map((c) => cardRow(c, { hand: picked(h) }, { picks: {} }, null)).join('');
+    view = null;
+    open(who(h), `<div class="head"><div><p>${dayName(r.at)}, ${clock(r.at)}</p><p>${many('count', res.cards.length)}, ${t('base', { n: num(h.base) })}</p></div><span class="num">${num(h.total)}</span></div><ul>${rows}</ul>`, () => {}, null, back);
+  }
+  function openWipe(back) {
+    sync();
+    const line = Date.now() - 30 * 864e5, young = past.filter((r) => r.at >= line), old = past.length - young.length;
+    open(t('wipe'), `<p>${t('wipeAsk')}</p>${old && young.length ? `<button class="btn" data-do="old">${many('wipeOld', old)}</button>` : ''}` +
+      `<button class="btn" data-do="all">${many('wipeAll', past.length)}</button><button class="btn quiet" data-do="back">${t('wipeNo')}</button>`,
+    (b) => {
+      const before = past, some = b.dataset.do === 'old';
+      shut();
+      keep(some ? young : [], table);
+      say(some ? many('oldGone', old) : t('allGone'), t('undo'), () => keep([...before, ...past.filter((r) => !before.includes(r))], table));
+    }, null, back);
   }
 
   /* The version for the home screen: how to get it there. */
@@ -486,7 +698,8 @@
   }
   function newRound() {
     if (!S.pile.length && !S.seats.some((s) => s.hand.length)) return;
-    undoable(() => { for (const s of S.seats) s.hand = []; S.pile = []; S.cur = 0; points = false; }, () => t('cleared'));
+    const kept = S.o.history && !!table;
+    undoable(() => { finishNow(); for (const s of S.seats) s.hand = []; S.pile = []; S.cur = 0; points = false; }, () => t(kept ? 'clearedKept' : 'cleared'));
     scrollTo(0, 0);
   }
   function act(what) {
@@ -519,6 +732,7 @@
   });
   $('scan').onclick = openScan;
   $('again').onclick = newRound;
+  $('log').onclick = () => openHistory();
   $('set').onclick = openSettings;
   let width = innerWidth;
   addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; fit($('deck')); } });
@@ -527,7 +741,7 @@
   /* The Android app asks this when the back button is pressed: true means it was used up here. */
   window.appBack = () => {
     if (eye && eye.close()) return true;
-    if (dlg.open) { shut(); return true; }
+    if (dlg.open) { if (goBack) goBack(); else shut(); return true; }
     if (points) { flip(false); return true; }
     return false;
   };
@@ -553,6 +767,8 @@
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(STORE)); } catch (e) { /* nothing saved */ }
     S = clean(kept && kept.seats ? kept : saved);
+    sync();
+    if (S.o.history) table = cleanRound(parse(read(TABLE)));
     render();
     findClaude();
     if (web && web.apple && !web.home && !saved) say(t('homeTip'), t('homeHow'), openHome);

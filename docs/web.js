@@ -9,6 +9,8 @@
     home, apple,
     install: () => { if (!offer) return false; offer.prompt(); offer = null; return true; },
   };
+  /* An app on the home screen keeps its match history even when the device runs short of space. */
+  if (home && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('sw.js').catch(() => { /* not over https: works, but only with a network */ });
   /* Once it is on the home screen, the card reader is stored right away and not only at the first scan. */
