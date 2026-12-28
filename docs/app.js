@@ -1,7 +1,7 @@
 /* The app: players, the wall of cards, the points view, dialogs and the photo scan. */
 (function () {
   'use strict';
-  const { CARDS, SUITS, EXTRA_SUITS, TEXT, engine } = window.FR;
+  const { CARDS, SUITS, EXTRA_SUITS, TEXT, EMBLEMS, WREATH, LAND, engine } = window.FR;
   const { PICKERS, PENALTY } = engine;
   const $ = (id) => document.getElementById(id);
   const dlg = $('dlg');
@@ -13,15 +13,22 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = (n) => (n < 0 ? '\u2212' + -n : String(n));
   const plus = (n) => (n < 0 ? num(n) : '+' + n);
+  const long = (n) => (num(n).length > 2 ? ' long' : '');       /* three characters need a smaller type on a small card */
   const svg = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
   const ICON = {
     check: svg('<path d="M5 12.5l4.5 4.5L19 7"/>'), plus: svg('<path d="M12 5v14M5 12h14"/>'), x: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
     next: svg('<path d="M9 5l7 7-7 7"/>'), back: svg('<path d="M15 5l-7 7 7 7"/>'), down: svg('<path d="M6 9l6 6 6-6"/>'),
-    pen: svg('<path d="M4 20l1-4L16.5 4.5l3 3L8 19z"/>'), crown: svg('<path fill="currentColor" d="M4 18L2.8 7.5l5 3.6L12 4.5l4.2 6.6 5-3.6L20 18z"/>'),
+    pen: svg('<path d="M4 20l1-4L16.5 4.5l3 3L8 19z"/>'),
+    wreath: `<svg class="i wreath" viewBox="-.6 1 25.2 22" aria-hidden="true"><path d="${WREATH}"/></svg>`,
     pile: svg('<rect x="4" y="6" width="10" height="14" rx="1.5"/><path d="M9 6l.6-2.4 9.8 2.3-3 12.2L14 17.4"/>'),
     bin: svg('<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.2 10.5v5.5M13.8 10.5v5.5"/>'),
     cam: svg('<path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.4"/>'),
   };
+
+  /* The symbols of the suits: drawn once, then only referred to. */
+  document.body.insertAdjacentHTML('afterbegin', `<svg class="stock" aria-hidden="true">${Object.entries(EMBLEMS)
+    .map(([s, [frame, d]]) => `<symbol id="suit-${s}" viewBox="${frame}"><path d="${d}"/></symbol>`).join('')}</svg>`);
+  const emblem = (s) => `<svg class="em ${s}" aria-hidden="true"><use href="#suit-${s}"/></svg>`;
 
   /* ---------- state ---------- */
   const fresh = () => ({
@@ -284,17 +291,24 @@
     record(); save();
   }
 
+  /* The winners of a complete round. If points and base strength are the same, there is more than one. */
+  function winners() {
+    if (!over()) return [];
+    const rank = ranking();
+    return rank.filter((x) => x.total === rank[0].total && x.base === rank[0].base).map((x) => x.i);
+  }
+
   function drawSeats() {
-    const winner = over() ? ranking()[0].i : -1;
+    const first = winners();
     const tab = (id, on, inner) => `<button role="tab" id="seat-${id}" data-i="${id}" aria-selected="${on}">${inner}</button>`;
     $('seats').innerHTML = S.seats.map((s, i) => tab(i, S.cur === i,
-      `${winner === i ? ICON.crown : ''}<span class="who">${esc(seatName(i))}</span><span class="num">${s.hand.length ? num(R[i].res.total) : '\u2013'}</span>${S.cur === i ? ICON.pen : ''}`)).join('') +
+      `${first.includes(i) ? ICON.wreath : ''}<span class="who">${esc(seatName(i))}</span><span class="num">${s.hand.length ? num(R[i].res.total) : '\u2013'}</span>${S.cur === i ? ICON.pen : ''}`)).join('') +
       (S.o.extra ? tab('pile', S.cur === 'pile', `${ICON.pile}<span class="who">${t('discard')}</span><span class="num">${S.pile.length}</span>`) : '') +
       (S.seats.length < MAX_SEATS ? `<button id="add" aria-label="${t('add')}" title="${t('add')}">${ICON.plus}</button>` : '');
   }
 
   const tile = (k, cls) => `<button class="tile ${suitOf(k)} ${cls || ''}" data-k="${k}" aria-label="${esc(nm(k))}, ${suitName(suitOf(k))}, ${num(CARDS[k].v)}">` +
-    `<span class="num">${num(CARDS[k].v)}</span><span class="nm">${tileName(k)}</span><span class="tag"></span></button>`;
+    `<span class="num${long(CARDS[k].v)}">${num(CARDS[k].v)}</span><span class="nm">${tileName(k)}</span><span class="tag">${cls === 'in' ? ICON.check : emblem(suitOf(k))}</span></button>`;
 
   function wall() {
     const o = { extra: S.o.extra };
@@ -318,7 +332,7 @@
       el.classList.toggle('in', mine);
       el.classList.toggle('away', at !== null && !mine);
       el.setAttribute('aria-pressed', mine);
-      const mark = mine ? ICON.check : at !== null ? `<i>${esc(badge(at))}</i>` : '';
+      const mark = mine ? ICON.check : at !== null ? `<i>${esc(badge(at))}</i>` : emblem(suitOf(el.dataset.k));
       if (el.lastChild.dataset.m !== mark) { el.lastChild.dataset.m = mark; el.lastChild.innerHTML = mark; }
     }
   }
@@ -335,7 +349,8 @@
     const own = engine.suitOf(c.k, { extra: o.extra });
     return `class="${cls} ${own}${c.out ? ' out' : ''}${c.suit === own ? '"' : ` turned" style="--n: var(--${c.suit})"`}`;
   }
-  const slot = (c) => `<span ${look(c, shown.has(c.k) ? 'slot' : 'slot new', S.o)}>${num(c.v)}</span>`;
+  const slot = (c) => `<span ${look(c, `slot${long(c.v)}${shown.has(c.k) ? '' : ' new'}`, S.o)}>${num(c.v)}${emblem(c.suit)}</span>`;
+  const slots = (list, n) => `<span class="slots" style="--count: ${n}">${list}</span>`;   /* n: how many have to fit into the row */
   let shown = new Set(Object.keys(CARDS));
   function drawDock() {
     fillDock();
@@ -346,7 +361,7 @@
     const scan = ask || eye ? `<button class="btn main" data-do="scan">${ICON.cam}${t('scanShort')}</button>` : '';
     if (S.cur === 'pile') {
       box.innerHTML = S.pile.length
-        ? `<div class="bar"><span class="slots">${S.pile.map((k) => slot({ k, suit: suitOf(k), v: CARDS[k].v })).join('')}</span><span class="sum"><span class="num">${S.pile.length}</span><span>${t('back')}</span></span></div>`
+        ? `<div class="bar">${slots(S.pile.map((k) => slot({ k, suit: suitOf(k), v: CARDS[k].v })).join(''), S.pile.length)}<span class="sum"><span class="num">${S.pile.length}</span><span>${t('back')}</span></span></div>`
         : `<div class="ask"><p>${t('emptyDiscard')}</p>${scan}</div>`;
       return;
     }
@@ -356,8 +371,8 @@
       return;
     }
     const { res } = R[S.cur];
-    const free = Math.max(0, sizeOf(S.cur).min - res.cards.length);
-    box.innerHTML = `<button class="bar" data-do="flip"><span class="slots">${res.cards.concat(res.items).map(slot).join('')}${'<span class="slot free"></span>'.repeat(free)}</span>` +
+    const all = res.cards.concat(res.items), free = Math.max(0, sizeOf(S.cur).min - res.cards.length);
+    box.innerHTML = `<button class="bar" data-do="flip">${slots(all.map(slot).join('') + '<span class="slot free"></span>'.repeat(free), all.length + free)}` +
       `<span class="sum"><span class="num">${num(res.total)}</span><span>${points ? ICON.back + t('back') : t('points') + ICON.next}</span></span></button>`;
   }
 
@@ -390,14 +405,19 @@
     }
     if (c === hint) more = `<p class="note">${t('emptyPile')}</p><button class="btn quiet" data-do="pile">${t('addPile')}</button>`;
     if (c.changed && c.suit !== suitOf(c.k)) why.push(esc(t('turned', { suit: suitName(c.suit), x: nm('bookOfChanges') })));
-    return `<li ${look(c, 'card', view || S.o)}><span class="chip num">${num(c.v)}</span><div><h3>${esc(nm(c.k))}</h3>` +
+    return `<li ${look(c, 'card', view || S.o)}><span class="chip num">${num(c.v)}${emblem(c.suit)}</span><div><h3>${esc(nm(c.k))}</h3>` +
       `${why.map((w) => `<p class="why">${w}</p>`).join('')}${more}</div><span class="pts num">${num(c.points)}</span></li>`;
   }
   function drawSheet() {
     const rank = ranking();
     const top = rank.length ? Math.max(rank[0].total, 1) : 1;
     const even = rank.length > 1 && rank[0].total === rank[1].total;
-    const board = rank.length > 1 ? `<div class="rank"><h2>${t('rank')}</h2><ol>${rank.map((x, n) => `<li class="${n ? '' : 'top'}"><span class="who">${!n && over() ? ICON.crown : ''}${esc(seatName(x.i))}</span><span class="num">${num(x.total)}</span><span class="line"><i style="width:${Math.max(0, x.total) / top * 100}%"></i></span></li>`).join('')}</ol>` +
+    const first = winners(), land = `<svg class="horizon" viewBox="0 0 400 64" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${LAND.map((d) => `<path d="${d}"/>`).join('')}</svg>`;
+    const line = ({ i, total }) => {
+      const won = first.includes(i), both = `<span class="who">${esc(seatName(i))}</span><span class="num">${num(total)}</span>`;
+      return won ? `<li class="won">${land}${ICON.wreath}${both}</li>` : `<li>${both}<span class="line"><i style="width:${Math.max(0, total) / top * 100}%"></i></span></li>`;
+    };
+    const board = rank.length > 1 ? `<div class="rank"><h2>${t('rank')}</h2><ol>${rank.map(line).join('')}</ol>` +
       `${even ? `<p>${rank[0].base === rank[1].base ? t('dead') : t('tie')}</p>` : ''}<div class="row"><button class="btn main" data-do="again">${t('newRound')}</button></div></div>` : '';
     if (S.cur === 'pile') { $('sheet').innerHTML = `<p class="empty">${t('emptyDiscard')}</p>${board}`; return; }
     const seat = S.seats[S.cur], r = R[S.cur], { res } = r;
@@ -516,8 +536,8 @@
       list.map((h) => {
         const { cards, items } = replay(r, h);
         return `<button class="play" data-id="${r.id}" data-seat="${h.seat}" aria-label="${esc(t('showHand', { name: who(h), n: num(h.total) }))}">` +
-          `<span class="who">${done && won(list, h) ? ICON.crown : ''}<span>${esc(who(h))}</span></span>` +
-          `<span class="slots">${cards.concat(items).map((c) => `<span ${look(c, 'slot', r)}>${num(c.v)}</span>`).join('')}</span><span class="num">${num(h.total)}</span></button>`;
+          `<span class="who">${done && won(list, h) ? ICON.wreath : ''}<span>${esc(who(h))}</span></span>` +
+          `${slots(cards.concat(items).map((c) => `<span ${look(c, 'slot' + long(c.v), r)}>${num(c.v)}</span>`).join(''), cards.length + items.length)}<span class="num">${num(h.total)}</span></button>`;
       }).join('') + '</div>';
   }
   function oneDay(day, rounds, unfolded) {
@@ -706,8 +726,8 @@
     const set = (pick) => { entry.pick = pick; render(); shut(); };
     const draw = () => {
       const rows = wild
-        ? SUITS.concat(EXTRA_SUITS).map((s) => keys.filter((x) => suitOf(x) === s)).filter((x) => x.length).map((x) => `<div class="tiles">${x.map((y) => tile(y, y === card ? 'sel' : '')).join('')}</div>`).join('')
-        : `<div class="tiles">${keys.map((y) => tile(y, y === card ? 'sel' : '')).join('')}</div>`;
+        ? SUITS.concat(EXTRA_SUITS).map((s) => keys.filter((x) => suitOf(x) === s)).filter((x) => x.length).map((x) => `<div class="tiles">${x.map((y) => tile(y, y === card ? 'in' : '')).join('')}</div>`).join('')
+        : `<div class="tiles">${keys.map((y) => tile(y, y === card ? 'in' : '')).join('')}</div>`;
       const suits = SUITS.concat(S.o.extra ? EXTRA_SUITS : []);
       open(nm(k), `<div class="choice"><button class="btn" data-do="auto" aria-pressed="${entry.pick === 'auto'}">${t('best')}</button><button class="btn" data-do="none" aria-pressed="${entry.pick === null}">${t('none')}</button></div>` +
         `<div><h3>${keys.length ? t('pickCard') : t('noTarget')}</h3><div style="display:grid;gap:4px">${rows}</div></div>` +

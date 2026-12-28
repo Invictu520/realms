@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:scaleX="0.82" android:scaleY="0.82" android:pivotX="54" android:pivotY="54">
-        <group android:rotation="-24" android:pivotX="54" android:pivotY="86"><path android:fillColor="#9FBAF0" android:pathData="M43,33 h22 a4,4 0 0 1 4,4 v34 a4,4 0 0 1 -4,4 h-22 a4,4 0 0 1 -4,-4 v-34 a4,4 0 0 1 4,-4 z" /></group>
-        <group android:rotation="24" android:pivotX="54" android:pivotY="86"><path android:fillColor="#C5378A" android:pathData="M43,33 h22 a4,4 0 0 1 4,4 v34 a4,4 0 0 1 -4,4 h-22 a4,4 0 0 1 -4,-4 v-34 a4,4 0 0 1 4,-4 z" /></group>
-        <path android:fillColor="#FFFFFF" android:strokeColor="#1D191C" android:strokeWidth="3" android:pathData="M43,33 h22 a4,4 0 0 1 4,4 v34 a4,4 0 0 1 -4,4 h-22 a4,4 0 0 1 -4,-4 v-34 a4,4 0 0 1 4,-4 z" />
-        <path android:fillColor="#C9452C" android:pathData="M45.5,61.5 L43.8,47.5 L49.6,51.8 L54,44.5 L58.4,51.8 L64.2,47.5 L62.5,61.5 z" />
-    </group>
+    <path android:fillColor="#3C5BAB" android:pathData="M24.16 44.72L44.09 35.85A3.2 3.2 0 0 0 48.31 37.47L61 65.98A3.2 3.2 0 0 0 59.38 70.2L39.46 79.07A3.2 3.2 0 0 0 35.24 77.45L22.54 48.94A3.2 3.2 0 0 0 24.16 44.72Z" />
+    <path android:fillColor="#C03A88" android:pathData="M63.91 35.85L83.84 44.72A3.2 3.2 0 0 0 85.46 48.94L72.76 77.45A3.2 3.2 0 0 0 68.54 79.07L48.62 70.2A3.2 3.2 0 0 0 47 65.98L59.69 37.47A3.2 3.2 0 0 0 63.91 35.85Z" />
+    <path android:fillColor="#2B2137" android:pathData="M36.7 30.56H71.3V83.2H36.7Z" />
+    <path android:fillColor="#EBC66E" android:pathData="M43.66 33.38H64.34A4.7 4.7 0 0 0 69.04 38.08V71.92A4.7 4.7 0 0 0 64.34 76.62H43.66A4.7 4.7 0 0 0 38.96 71.92V38.08A4.7 4.7 0 0 0 43.66 33.38Z" />
+    <path android:fillColor="#2B2137" android:pathData="M51.03 46.89A1.55 1.55 0 0 0 50.68 49.91L49.08 53.54A1.51 1.51 0 1 1 48.15 53.67L45.89 50.17A1.42 1.42 0 1 0 45.18 50.44L47 60.49H61L62.86 50.44H62.99A1.42 1.42 0 1 0 62.15 50.17L59.89 53.72A1.51 1.51 0 1 1 58.96 53.54L57.46 49.95A1.55 1.55 0 1 0 56.57 49.86L54.58 53.23A1.59 1.59 0 1 1 53.51 53.27L51.56 49.86A1.55 1.55 0 0 0 51.03 46.89M47 61.34C45.94 61.51 46.03 63.11 47.22 63.11H60.87C62.02 63.11 62.11 61.51 61.09 61.34Z" />
 </vector>

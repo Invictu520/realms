@@ -3,7 +3,7 @@
 Punkte zählen für das Kartenspiel *Fantastische Reiche* (*Fantasy Realms*): Handkarten mit der Kamera scannen oder antippen, und die App rechnet Punkte und Rangliste aus. Läuft auf iPhone, iPad und Android, auf Deutsch und Englisch und auch ohne Internet.
 
 - **iPhone, iPad und Android:** [Web-App öffnen](https://invictu520.github.io/realms/)
-- **Android als APK:** [Version 1.5 laden](https://invictu520.github.io/realms/realms-scorer.apk)
+- **Android als APK:** [Version 1.6 laden](https://invictu520.github.io/realms/realms-scorer.apk)
 
 [English version below](#in-english)
 
@@ -53,7 +53,7 @@ Nach Änderungen in `docs/` oder `reader/` einmal `python update.py` ausführen,
 
 Inoffizielles Fan-Projekt ohne Verbindung zu WizKids oder Strohmann Games. *Fantasy Realms* ist ein Spiel von Bruce Glassco.
 
-Kartendaten und Regeln stützen sich auf [Fantasy Realms Scoring](https://github.com/benjamin-klamerek/fantasy-realm-scoring) von Benjamin Klamerek und auf [fantasy-realms.github.io](https://github.com/fantasy-realms/fantasy-realms.github.io). Der Kartenleser nutzt Textmodelle von [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) und [ONNX Runtime](https://github.com/microsoft/onnxruntime). Die Lizenzen stehen in [docs/LICENSES.txt](docs/LICENSES.txt) und [docs/scan/LICENSES.txt](docs/scan/LICENSES.txt).
+Kartendaten und Regeln stützen sich auf [Fantasy Realms Scoring](https://github.com/benjamin-klamerek/fantasy-realm-scoring) von Benjamin Klamerek und auf [fantasy-realms.github.io](https://github.com/fantasy-realms/fantasy-realms.github.io). Der Kartenleser nutzt Textmodelle von [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) und [ONNX Runtime](https://github.com/microsoft/onnxruntime). Die Symbole der Kartenfarben stammen von [game-icons.net](https://game-icons.net) (Lorc, Carl Olsen, Sbed und Caro Asercion, CC BY 3.0). Die Lizenzen stehen in [docs/LICENSES.txt](docs/LICENSES.txt) und [docs/scan/LICENSES.txt](docs/scan/LICENSES.txt).
 
 ## In English
 

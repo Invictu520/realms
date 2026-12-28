@@ -57,6 +57,18 @@ SOFTWARE.
 
 ======================================================================
 
+Symbols of the suits, from game-icons.net
+https://game-icons.net, https://github.com/game-icons/icons
+
+Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+https://creativecommons.org/licenses/by/3.0/
+
+Icons made by Lorc: peaks, big wave, fluffy cloud, barbute, pointy hat, queen crown, dragon head, crossed swords, cut diamond, duality mask,
+white tower, hood. Icon made by Carl Olsen: flame. Icon made by Sbed: death skull. Icon made by Caro Asercion: round potion.
+They were recoloured and cropped, and their outlines simplified. The app icon contains the queen crown.
+
+======================================================================
+
 Typeface Grenze
 
 Copyright 2019, The Grenze Project Authors (https://github.com/Omnibus-Type/Grenze)
