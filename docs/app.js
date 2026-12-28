@@ -1,0 +1,562 @@
+/* The app: players, the wall of cards, the points view, dialogs and the photo scan. */
+(function () {
+  'use strict';
+  const { CARDS, SUITS, EXTRA_SUITS, TEXT, engine } = window.FR;
+  const { PICKERS, PENALTY } = engine;
+  const $ = (id) => document.getElementById(id);
+  const dlg = $('dlg');
+  const STORE = 'fantasy-realms-scorer';
+  const MAX_SEATS = 8;
+  const ARMY_WORD = ['dwarvishInfantry', 'swamp', 'greatFlood', 'blizzard', 'basilisk', 'warDirigible'];
+  const COUNTS_PILE = ['darkQueen', 'ghoul', 'specter', 'deathKnight'];
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (n) => (n < 0 ? '\u2212' + -n : String(n));
+  const plus = (n) => (n < 0 ? num(n) : '+' + n);
+  const svg = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+  const ICON = {
+    check: svg('<path d="M5 12.5l4.5 4.5L19 7"/>'), plus: svg('<path d="M12 5v14M5 12h14"/>'), x: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+    next: svg('<path d="M9 5l7 7-7 7"/>'), back: svg('<path d="M15 5l-7 7 7 7"/>'), down: svg('<path d="M6 9l6 6 6-6"/>'),
+    pen: svg('<path d="M4 20l1-4L16.5 4.5l3 3L8 19z"/>'), crown: svg('<path fill="currentColor" d="M4 18L2.8 7.5l5 3.6L12 4.5l4.2 6.6 5-3.6L20 18z"/>'),
+    pile: svg('<rect x="4" y="6" width="10" height="14" rx="1.5"/><path d="M9 6l.6-2.4 9.8 2.3-3 12.2L14 17.4"/>'),
+    cam: svg('<path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.4"/>'),
+  };
+
+  /* ---------- state ---------- */
+  const fresh = () => ({
+    v: 1, lang: null, o: { promo: true, deluxe: false, extra: false, items: false },
+    seats: [{ name: null, hand: [] }, { name: null, hand: [] }], pile: [], cur: 0,
+  });
+  let S = fresh();
+  let R = [];                 /* results, one per seat */
+  let ask = null;             /* Claude, where this page can reach it */
+  let eye = null;             /* the card reader that the installed app brings along */
+  let sending = null;         /* a scan that is running */
+  const web = window.FR.web;  /* set by the version for the home screen (web.js) */
+
+  /* Accepts anything that was ever saved and keeps what makes sense. */
+  function clean(raw) {
+    const s = fresh();
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.seats)) return s;
+    if (raw.lang === 'de' || raw.lang === 'en') s.lang = raw.lang;
+    for (const k of Object.keys(s.o)) if (raw.o && typeof raw.o[k] === 'boolean') s.o[k] = raw.o[k];
+    const seen = new Set();
+    const fine = (k) => CARDS[k] && inPlay(k, s.o) && !seen.has(k) && seen.add(k);
+    s.seats = raw.seats.slice(0, MAX_SEATS).map((p) => ({
+      name: p && typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 40) : null,
+      hand: ((p && Array.isArray(p.hand) && p.hand) || []).filter((e) => e && fine(e.k)).map((e) => ({
+        k: e.k,
+        pick: !PICKERS.includes(e.k) ? null : e.pick === null ? null
+          : e.pick && CARDS[e.pick.card] ? { card: e.pick.card, ...(e.pick.suit ? { suit: String(e.pick.suit) } : {}) } : 'auto',
+      })),
+    }));
+    if (!s.seats.length) s.seats = fresh().seats;
+    s.pile = (Array.isArray(raw.pile) ? raw.pile : []).filter((k) => CARDS[k] && CARDS[k].s !== 'item' && fine(k));
+    s.cur = raw.cur === 'pile' && s.o.extra ? 'pile' : Math.min(Math.max(0, raw.cur | 0), s.seats.length - 1);
+    s.seats.forEach(mendPicks);
+    return s;
+  }
+  function inPlay(k, o) {
+    const { set } = CARDS[k];
+    return set === 'base' || (set === 'promo' && o.promo) || (set === 'extra' && o.extra) || (set === 'items' && o.items);
+  }
+  /* A choice that points at a card no longer in the hand goes back to automatic. */
+  function mendPicks(seat) {
+    const keys = seat.hand.map((e) => e.k);
+    for (const e of seat.hand) {
+      if (e.pick && e.pick !== 'auto' && !['mirage', 'shapeshifter'].includes(e.k) && !keys.includes(e.pick.card)) e.pick = 'auto';
+    }
+  }
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { /* private mode: play on without */ } };
+
+  /* ---------- words ---------- */
+  const lang = () => S.lang || (/^de/i.test(navigator.language || '') ? 'de' : 'en');
+  const t = (k, v) => String(TEXT[lang()][k]).replace(/\{(\w+)\}/g, (_, x) => (v && v[x] !== undefined ? v[x] : ''));
+  const suitName = (s) => TEXT[lang()].suits[s];
+  const nm = (k) => CARDS[k][lang()].replace(/\|/g, '');
+  const tileName = (k) => esc(CARDS[k][lang()]).replace(/\|/g, '&shy;');
+  const seatName = (i) => S.seats[i].name || t('seat', { n: i + 1 });
+  const badge = (i) => (i === 'pile' ? t('discard')[0] : S.seats[i].name ? [...S.seats[i].name][0] : String(i + 1));
+  const suitOf = (k) => (CARDS[k].s === 'item' ? 'item' : engine.suitOf(k, { extra: S.o.extra }));
+  const tally = (list) => {
+    const n = new Map();
+    for (const c of list) {
+      const label = c.name && c.name !== c.k ? `${nm(c.k)} (${nm(c.name)})` : nm(c.k);
+      n.set(label, (n.get(label) || 0) + 1);
+    }
+    return [...n].map(([x, c]) => (c > 1 ? `${x} \u00d7${c}` : x)).join(', ');
+  };
+
+  /* ---------- results ---------- */
+  const options = () => ({ extra: S.o.extra, deluxePhoenix: S.o.deluxe, players: S.seats.length, discard: S.pile });
+  const settle = (hand, picks) => hand.map((e) => ({ k: e.k, pick: e.pick === 'auto' ? picks[e.k] || null : e.pick }));
+
+  function solve(i) {
+    const { hand } = S.seats[i], o = options();
+    const key = JSON.stringify([hand, o]);
+    if (R[i] && R[i].key === key) return;
+    const r = R[i] = { key, picks: {}, res: null, busy: false };
+    const finish = (b) => { r.picks = b ? b.picks : {}; r.res = engine.score(settle(hand, r.picks), o); };
+    if (!hand.some((e) => e.pick === 'auto')) { finish(null); return; }
+    const steps = engine.search(hand, o);
+    const work = () => {
+      const until = performance.now() + 30;
+      let s;
+      do s = steps.next(); while (!s.done && performance.now() < until);
+      finish(s.value);
+      r.busy = !s.done;
+      if (r.busy) setTimeout(() => { if (R[i] === r) { work(); render(); } }, 0);
+    };
+    work();
+  }
+  const cardsOf = (i) => S.seats[i].hand.filter((e) => CARDS[e.k].s !== 'item');
+  const sizeOf = (i, more) => engine.handSize(S.seats[i].hand.map((e) => e.k).concat(more || []), { extra: S.o.extra });
+  const complete = (i) => cardsOf(i).length >= sizeOf(i).min;
+  const over = () => S.seats.length > 1 && S.seats.every((_, i) => complete(i));
+  function ranking() {
+    return S.seats.map((s, i) => ({ i, ...R[i].res })).filter((x) => S.seats[x.i].hand.length)
+      .sort((a, b) => b.total - a.total || a.base - b.base);
+  }
+
+  /* ---------- moves ---------- */
+  function where(k) {
+    if (S.pile.includes(k)) return 'pile';
+    const i = S.seats.findIndex((s) => s.hand.some((e) => e.k === k));
+    return i < 0 ? null : i;
+  }
+  function drop(k) {
+    S.pile = S.pile.filter((x) => x !== k);
+    for (const s of S.seats) { s.hand = s.hand.filter((e) => e.k !== k); mendPicks(s); }
+  }
+  /* Puts a card into the open hand or pile; false if the hand is full. */
+  function put(k) {
+    if (S.cur === 'pile') { if (CARDS[k].s === 'item') return false; drop(k); S.pile.push(k); return true; }
+    if (CARDS[k].s !== 'item' && cardsOf(S.cur).length + 1 > sizeOf(S.cur, [k]).max) return false;
+    drop(k);
+    S.seats[S.cur].hand.push({ k, pick: PICKERS.includes(k) ? 'auto' : null });
+    return true;
+  }
+  function tap(k) {
+    const at = where(k);
+    if (at === S.cur) { drop(k); hush(); render(); return; }
+    const go = () => {
+      if (put(k)) hush(); else say(t('full', { n: cardsOf(S.cur).length }));
+      render();
+    };
+    if (at === null) go();
+    else say(at === 'pile' ? t('heldDiscard', { card: nm(k) }) : t('held', { card: nm(k), name: seatName(at) }), t('move'), go);
+  }
+  /* Runs a change that can be taken back from the message it leaves. */
+  function undoable(change, message) {
+    const before = JSON.stringify(S);
+    change();
+    render();
+    say(message(), t('undo'), () => { S = clean(JSON.parse(before)); render(); });
+  }
+
+  /* ---------- drawing ---------- */
+  let points = false;
+  function render() {
+    S.seats.forEach((_, i) => solve(i));
+    R.length = S.seats.length;
+    if (S.cur === 'pile') points = false;
+    document.documentElement.lang = lang();
+    const wasHidden = document.body.classList.contains('points');
+    document.body.classList.toggle('points', points);
+    $('title').textContent = t('title');
+    for (const [id, k] of [['scan', 'scan'], ['again', 'newRound'], ['set', 'settings']]) { $(id).title = t(k); $(id).setAttribute('aria-label', t(k)); }
+    $('scan').hidden = !(ask || eye);
+    drawSeats(); drawDeck(); drawDock(); drawSheet();
+    if (wasHidden && !points) fit($('deck'));
+    save();
+  }
+
+  function drawSeats() {
+    const winner = over() ? ranking()[0].i : -1;
+    const tab = (id, on, inner) => `<button role="tab" id="seat-${id}" data-i="${id}" aria-selected="${on}">${inner}</button>`;
+    $('seats').innerHTML = S.seats.map((s, i) => tab(i, S.cur === i,
+      `${winner === i ? ICON.crown : ''}<span class="who">${esc(seatName(i))}</span><span class="num">${s.hand.length ? num(R[i].res.total) : '\u2013'}</span>${S.cur === i ? ICON.pen : ''}`)).join('') +
+      (S.o.extra ? tab('pile', S.cur === 'pile', `${ICON.pile}<span class="who">${t('discard')}</span><span class="num">${S.pile.length}</span>`) : '') +
+      (S.seats.length < MAX_SEATS ? `<button id="add" aria-label="${t('add')}" title="${t('add')}">${ICON.plus}</button>` : '');
+  }
+
+  const tile = (k, cls) => `<button class="tile ${suitOf(k)} ${cls || ''}" data-k="${k}" aria-label="${esc(nm(k))}, ${suitName(suitOf(k))}, ${num(CARDS[k].v)}">` +
+    `<span class="num">${num(CARDS[k].v)}</span><span class="nm">${tileName(k)}</span><span class="tag"></span></button>`;
+
+  function wall() {
+    const o = { extra: S.o.extra };
+    const of = (s) => Object.values(CARDS).filter((c) => c.s !== 'item' && c.set !== 'promo' && (c.set !== 'extra' || o.extra) &&
+      engine.suitOf(c.k, o) === s).sort((a, b) => a.v - b.v).map((c) => c.k);
+    const order = o.extra ? ['land', 'building', ...SUITS.slice(1, 8), 'undead', 'outsider', ...SUITS.slice(8)] : SUITS;
+    return [...order.map((s) => [s, of(s)]), ['wild', [...of('wild'), ...(S.o.promo ? ['jester', 'phoenix'] : [])]]];
+  }
+
+  let drawn = '';
+  function drawDeck() {
+    const sig = JSON.stringify([lang(), S.o, S.cur === 'pile']);
+    if (sig !== drawn) {
+      drawn = sig;
+      $('deck').innerHTML = wall().map(([s, keys]) => `<div class="suit ${s}"><h3>${suitName(s)}</h3>${keys.map((k) => tile(k)).join('')}</div>`).join('') +
+        (S.o.items && S.cur !== 'pile' ? `<h2>${t('itemsHead')}</h2><div class="tiles">${Object.values(CARDS).filter((c) => c.s === 'item').map((c) => tile(c.k)).join('')}</div>` : '');
+      fit($('deck'));
+    }
+    for (const el of $('deck').querySelectorAll('.tile')) {
+      const at = where(el.dataset.k), mine = at !== null && at === S.cur;
+      el.classList.toggle('in', mine);
+      el.classList.toggle('away', at !== null && !mine);
+      el.setAttribute('aria-pressed', mine);
+      const mark = mine ? ICON.check : at !== null ? `<i>${esc(badge(at))}</i>` : '';
+      if (el.lastChild.dataset.m !== mark) { el.lastChild.dataset.m = mark; el.lastChild.innerHTML = mark; }
+    }
+  }
+  /* The few names that are too long for a narrow tile are set a little tighter. */
+  function fit(box) {
+    for (const el of box.querySelectorAll('.nm')) {
+      el.classList.remove('tight');
+      if (el.scrollWidth > el.clientWidth) el.classList.add('tight');
+    }
+  }
+
+  const slot = (c) => `<span class="slot ${c.suit}${c.out ? ' out' : ''}${shown.has(c.k) ? '' : ' new'}">${num(c.v)}</span>`;
+  let shown = new Set(Object.keys(CARDS));
+  function drawDock() {
+    fillDock();
+    shown = new Set(S.cur === 'pile' ? S.pile : S.seats[S.cur].hand.map((e) => e.k));
+  }
+  function fillDock() {
+    const box = $('dock');
+    const scan = ask || eye ? `<button class="btn main" data-do="scan">${ICON.cam}${t('scanShort')}</button>` : '';
+    if (S.cur === 'pile') {
+      box.innerHTML = S.pile.length
+        ? `<div class="bar"><span class="slots">${S.pile.map((k) => slot({ k, suit: suitOf(k), v: CARDS[k].v })).join('')}</span><span class="sum"><span class="num">${S.pile.length}</span><span>${t('back')}</span></span></div>`
+        : `<div class="ask"><p>${t('emptyDiscard')}</p>${scan}</div>`;
+      return;
+    }
+    const { hand } = S.seats[S.cur];
+    if (!hand.length) {
+      box.innerHTML = `<div class="ask"><p>${esc(t('empty', { name: seatName(S.cur) }))}</p>${points ? `<button class="btn main" data-do="flip">${t('back')}</button>` : scan}</div>`;
+      return;
+    }
+    const { res } = R[S.cur];
+    const free = Math.max(0, sizeOf(S.cur).min - res.cards.length);
+    box.innerHTML = `<button class="bar" data-do="flip"><span class="slots">${res.cards.concat(res.items).map(slot).join('')}${'<span class="slot free"></span>'.repeat(free)}</span>` +
+      `<span class="sum"><span class="num">${num(res.total)}</span><span>${points ? ICON.back + t('back') : t('points') + ICON.next}</span></span></button>`;
+  }
+
+  function effect(k, pick) {
+    if (!pick) return t('unused');
+    const x = nm(pick.card);
+    if (k === 'doppelganger') return t('copy', { x });
+    if (k === 'bookOfChanges') return t('turn', { x, suit: suitName(pick.suit) });
+    if (k === 'island') return t('clear', { x });
+    if (k === 'angel') return t('guard', { x });
+    return t('as', { x: `${x} (${suitName(suitOf(pick.card))})` });
+  }
+  function reason(c, p) {
+    if (p[1].length) return tally(p[1]);
+    if (p[2]) return t(p[2] === 'leader' ? 'noLeader' : 'noWizard');
+    const n = S.seats.length - 1;
+    return { elvenArchers: t('noWeather'), worldTree: t('allSuits'), jester: t('allOdd'), genie: n === 1 ? t('others1') : t('others', { n }), spyglass: t('twoPlayers'), treasureChest: t('fourItems') }[c.k] || '';
+  }
+  function cardRow(c, seat, r, hint) {
+    const entry = seat.hand.find((e) => e.k === c.k);
+    const why = [];
+    if (c.out) why.push(esc(c.need ? t('needs', { suit: suitName(c.need) }) : t('blankedBy', { x: tally(c.by) })));
+    else why.push([[c.v, []], ...c.parts].map((p, i) => `<b>${i ? plus(p[0]) : num(p[0])}</b> ${esc(i ? reason(c, p) : t('strength'))}`).join(' \u00b7 '));
+    if (!c.out && c.cleared && PENALTY.has(c.pen)) why.push(esc(t('wiped', { x: tally(c.clearedBy) })));
+    else if (!c.out && c.noArmy && ARMY_WORD.includes(c.pen)) why.push(esc(t('noArmy', { x: nm(c.noArmy.k) })));
+    let more = '';
+    if (PICKERS.includes(c.k)) {
+      const auto = entry.pick === 'auto', pick = auto ? r.picks[c.k] : entry.pick;
+      more = `<button class="pick" data-pick="${c.k}"><span>${esc(effect(c.k, pick))}<small>${auto ? (r.busy ? t('thinking') : t('auto')) : t('manual')}</small></span>${ICON.down}</button>`;
+    }
+    if (c === hint) more = `<p class="note">${t('emptyPile')}</p><button class="btn quiet" data-do="pile">${t('addPile')}</button>`;
+    return `<li class="card ${c.suit}${c.out ? ' out' : ''}"><span class="chip num">${num(c.v)}</span><div><h3>${esc(nm(c.k))}</h3>` +
+      `${why.map((w) => `<p class="why">${w}</p>`).join('')}${more}</div><span class="pts num">${num(c.points)}</span></li>`;
+  }
+  function drawSheet() {
+    const rank = ranking();
+    const top = rank.length ? Math.max(rank[0].total, 1) : 1;
+    const even = rank.length > 1 && rank[0].total === rank[1].total;
+    const board = rank.length > 1 ? `<div class="rank"><h2>${t('rank')}</h2><ol>${rank.map((x, n) => `<li class="${n ? '' : 'top'}"><span class="who">${!n && over() ? ICON.crown : ''}${esc(seatName(x.i))}</span><span class="num">${num(x.total)}</span><span class="line"><i style="width:${Math.max(0, x.total) / top * 100}%"></i></span></li>`).join('')}</ol>` +
+      `${even ? `<p>${rank[0].base === rank[1].base ? t('dead') : t('tie')}</p>` : ''}<div class="row"><button class="btn main" data-do="again">${t('newRound')}</button></div></div>` : '';
+    if (S.cur === 'pile') { $('sheet').innerHTML = `<p class="empty">${t('emptyDiscard')}</p>${board}`; return; }
+    const seat = S.seats[S.cur], r = R[S.cur], { res } = r;
+    if (!seat.hand.length) { $('sheet').innerHTML = `<p class="empty">${esc(t('noCards', { name: seatName(S.cur) }))}</p>${board}`; return; }
+    const n = res.cards.length, left = sizeOf(S.cur).min - n;
+    const hint = S.pile.length ? null : res.cards.find((c) => COUNTS_PILE.includes(c.k) && !c.out);
+    const facts = [n === 1 ? t('count1') : t('count', { n }), left > 0 ? (left === 1 ? t('missing1') : t('missing', { n: left })) : t('base', { n: num(res.base) })];
+    $('sheet').innerHTML = `<div class="head"><div><h2>${esc(seatName(S.cur))}</h2><p>${facts.join(', ')}</p></div><span class="num">${num(res.total)}</span></div>` +
+      `<ul>${res.cards.concat(res.items).map((c) => cardRow(c, seat, r, hint)).join('')}</ul>` +
+      `<div class="row"><button class="btn quiet" data-do="clear">${t('clearHand')}</button></div>${board}`;
+  }
+
+  /* ---------- messages ---------- */
+  let timer = 0;
+  function say(text, action, run) {
+    clearTimeout(timer);
+    const box = $('toast');
+    box.innerHTML = `<p>${esc(text)}</p>${action ? `<button>${esc(action)}</button>` : ''}`;
+    if (action) box.querySelector('button').onclick = () => { hush(); run(); };
+    box.hidden = false;
+    (dlg.open ? dlg : document.body).append(box);
+    timer = setTimeout(hush, action ? 9000 : 4500);
+  }
+  function hush() { clearTimeout(timer); $('toast').hidden = true; }
+
+  /* ---------- dialogs ---------- */
+  let onPress = null, onShut = null;
+  function open(title, body, press, shut) {
+    hush();
+    document.body.append($('toast'));
+    onPress = press; onShut = shut || null;
+    dlg.innerHTML = `<div class="dlg"><header><h2>${esc(title)}</h2><button class="tool" data-do="shut" aria-label="${t('close')}">${ICON.x}</button></header>${body}</div>`;
+    if (!dlg.open) dlg.showModal();
+    dlg.scrollTop = 0;
+    fit(dlg);
+  }
+  const shut = () => { if (dlg.open) dlg.close(); };
+  dlg.addEventListener('close', () => {
+    document.body.append($('toast'));
+    const f = onShut; onPress = onShut = null; dlg.innerHTML = '';
+    if (f) f();
+  });
+  dlg.addEventListener('click', (e) => {
+    if (e.target === dlg) { shut(); return; }
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.do === 'shut') shut(); else if (onPress) onPress(b, e);
+  });
+
+  function openSeat(i) {
+    open(seatName(i), `<label><h3>${t('rename')}</h3><input type="text" id="seatname" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="${esc(t('seat', { n: i + 1 }))}" value="${esc(S.seats[i].name || '')}"></label>` +
+      `<div class="row">${S.seats.length > 1 ? `<button class="btn quiet" data-do="out">${t('removeSeat')}</button>` : ''}<button class="btn main" data-do="shut">${t('done')}</button></div>`,
+    (b) => {
+      if (b.dataset.do !== 'out') return;
+      const name = seatName(i);
+      onShut = null; shut();
+      undoable(() => { S.seats.splice(i, 1); R = []; S.cur = Math.min(i, S.seats.length - 1); }, () => t('removed', { name }));
+    });
+    const box = $('seatname');
+    box.oninput = () => { S.seats[i].name = box.value.trim() || null; render(); };
+    box.onkeydown = (e) => { if (e.key === 'Enter') shut(); };
+  }
+
+  function openSettings() {
+    const sw = (k, label, sub) => `<label class="sw"><span>${t(label)}<small>${t(sub)}</small></span><input type="checkbox" id="opt-${k}" data-opt="${k}" ${S.o[k] ? 'checked' : ''}></label>`;
+    open(t('settings'), `<div><h3>${t('language')}</h3><div class="seg"><button data-lang="de" aria-pressed="${lang() === 'de'}">Deutsch</button><button data-lang="en" aria-pressed="${lang() === 'en'}">English</button></div></div>` +
+      `<div><h3>${t('inPlay')}</h3>${sw('promo', 'promo', 'promoSub')}${S.o.promo ? sw('deluxe', 'deluxe', 'deluxeSub') : ''}${sw('extra', 'extra', 'extraSub')}${sw('items', 'items', 'itemsSub')}</div>` +
+      (web && !web.home ? `<button class="btn" data-do="home">${t('home')}</button>` : '') + `<button class="btn quiet" data-do="reset">${t('reset')}</button><p class="fine">${t('about')}${eye ? ' ' + t('aboutEye') : ''}</p>`,
+    (b) => {
+      if (b.dataset.lang) { S.lang = b.dataset.lang; render(); openSettings(); }
+      if (b.dataset.do === 'home') openHome();
+      if (b.dataset.do === 'reset') { shut(); undoable(() => { S = { ...fresh(), lang: S.lang, o: S.o }; R = []; points = false; }, () => t('resetDone')); }
+    });
+    for (const box of dlg.querySelectorAll('[data-opt]')) {
+      box.onchange = () => {
+        S.o[box.dataset.opt] = box.checked;
+        S = clean(S);
+        render();
+        if (box.dataset.opt === 'promo') openSettings();
+      };
+    }
+  }
+
+  /* The version for the home screen: how to get it there. */
+  function openHome() {
+    if (web.install()) { shut(); return; }
+    open(t('home'), `<ol class="steps">${TEXT[lang()][web.apple ? 'homeApple' : 'homeOther'].map((x) => `<li>${x}</li>`).join('')}</ol><button class="btn main" data-do="shut">${t('done')}</button>`, () => {});
+  }
+
+  /* Choosing by hand for the cards that let you choose. */
+  function openPick(k) {
+    const seat = S.seats[S.cur], entry = seat.hand.find((e) => e.k === k);
+    const now = entry.pick && entry.pick !== 'auto' ? entry.pick : null;
+    const wild = k === 'mirage' || k === 'shapeshifter';
+    const eff = R[S.cur].res.cards;
+    const fits = (c) => c.k !== k && (k !== 'island' || c.suit === 'flood' || c.suit === 'flame' || c.phoenix) &&
+      !(k === 'bookOfChanges' && c.phoenix === 'deluxe');
+    const keys = wild ? engine.wildTargets(k, { extra: S.o.extra }) : eff.filter(fits).map((c) => c.k);
+    let card = now ? now.card : null;
+    const set = (pick) => { entry.pick = pick; render(); shut(); };
+    const draw = () => {
+      const rows = wild
+        ? SUITS.concat(EXTRA_SUITS).map((s) => keys.filter((x) => suitOf(x) === s)).filter((x) => x.length).map((x) => `<div class="tiles">${x.map((y) => tile(y, y === card ? 'sel' : '')).join('')}</div>`).join('')
+        : `<div class="tiles">${keys.map((y) => tile(y, y === card ? 'sel' : '')).join('')}</div>`;
+      const suits = SUITS.concat(S.o.extra ? EXTRA_SUITS : []);
+      open(nm(k), `<div class="choice"><button class="btn" data-do="auto" aria-pressed="${entry.pick === 'auto'}">${t('best')}</button><button class="btn" data-do="none" aria-pressed="${entry.pick === null}">${t('none')}</button></div>` +
+        `<div><h3>${keys.length ? t('pickCard') : t('noTarget')}</h3><div style="display:grid;gap:4px">${rows}</div></div>` +
+        (k === 'bookOfChanges' && card ? `<div id="newsuit"><h3>${esc(t('pickSuit', { x: nm(card) }))}</h3><div class="suits">${suits.map((s) => `<button class="${s}" data-suit="${s}" aria-pressed="${!!now && now.card === card && now.suit === s}">${suitName(s)}</button>`).join('')}</div></div>` : ''),
+      (b) => {
+        if (b.dataset.do === 'auto') set('auto');
+        else if (b.dataset.do === 'none') set(null);
+        else if (b.dataset.suit) set({ card, suit: b.dataset.suit });
+        else if (b.dataset.k && k === 'bookOfChanges') { card = b.dataset.k; draw(); $('newsuit').scrollIntoView({ block: 'end' }); }
+        else if (b.dataset.k) set({ card: b.dataset.k });
+      });
+    };
+    draw();
+  }
+
+  /* ---------- scanning ---------- */
+  const known = (list) => [...new Set((Array.isArray(list) ? list : []).map(String))].filter((k) => CARDS[k] && inPlay(k, S.o) && !(S.cur === 'pile' && CARDS[k].s === 'item'));
+  /* Puts scanned cards into the open hand or pile and says what happened. */
+  function take(sure, unsure) {
+    const all = [...sure, ...unsure];
+    if (!all.length) { say(t('foundNone')); return; }
+    const elsewhere = [], full = [];
+    undoable(() => {
+      for (const k of all) {
+        const at = where(k);
+        if (at === S.cur) continue;
+        if (at !== null) elsewhere.push(k); else if (!put(k)) full.push(k);
+      }
+    }, () => {
+      const names = (list) => list.map(nm).join(', ');
+      const look = unsure.filter((k) => where(k) === S.cur);
+      return [all.length === 1 ? t('found1') : t('found', { n: all.length }), look.length ? t('check', { x: names(look) }) : '',
+        elsewhere.length ? t('skipped', { x: names(elsewhere) }) : '', full.length ? t('tooMany', { x: names(full) }) : ''].filter(Boolean).join(' ');
+    });
+  }
+
+  /* ---------- in the web version Claude reads a photo ---------- */
+  async function findClaude() {
+    try {
+      const sample = window.claude && window.claude.use && await window.claude.use('sample');
+      const caps = sample && await sample.limits();
+      if (caps && caps.images) { ask = sample; render(); }
+    } catch (e) { /* no scan in this view */ }
+  }
+  function openScan() {
+    if (eye) { hush(); eye.open(); return; }
+    open(t('scan'), `<p>${t('scanTip')}</p><div class="row"><span class="btn main file">${ICON.cam}${t('takePhoto')}<input type="file" id="shot-cam" accept="image/*" capture="environment" aria-label="${t('takePhoto')}"></span>` +
+      `<span class="btn file">${t('choosePhoto')}<input type="file" id="shot-pic" accept="image/*" aria-label="${t('choosePhoto')}"></span></div>`, () => {});
+    for (const id of ['shot-cam', 'shot-pic']) $(id).onchange = (e) => { if (e.target.files[0]) readPhoto(e.target.files[0]); };
+  }
+  /* Phone photos are large; a smaller JPEG is quicker to send and reads just as well. */
+  async function shrink(url) {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const f = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * f); c.height = Math.round(img.naturalHeight * f);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('no image'))), 'image/jpeg', 0.88));
+  }
+  function question() {
+    const rows = Object.values(CARDS).filter((c) => inPlay(c.k, S.o) && (S.cur !== 'pile' || c.s !== 'item'))
+      .map((c) => [c.k, c.v, TEXT.en.suits[suitOf(c.k)], c.en.replace(/\|/g, ''), c.de.replace(/\|/g, '')].join(' | '));
+    return 'The photo shows cards from the card game Fantasy Realms (German edition: Fantastische Reiche; other languages are possible). ' +
+      'On each card the strength is the number in the ring at the top left, the name stands on the ribbon at the top, and the suit is the word on the coloured strip along the left edge. ' +
+      'Strength plus suit identify almost every card, whatever its language. Find every card whose face can be seen, at any angle, also when cards overlap. ' +
+      'Names inside the rules text of a card do not count as cards. Do not guess a card from its artwork alone.\n' +
+      'Reply with only JSON like {"cards":["forge","king"],"unsure":["swamp"]}: "cards" for those you read clearly, "unsure" for those partly hidden or blurred, [] where there are none. ' +
+      'Use the keys in the first column of this list (key | strength | suit | English name | German name):\n' + rows.join('\n');
+  }
+  async function readPhoto(file) {
+    const url = URL.createObjectURL(file);
+    const job = sending = new AbortController();
+    open(t('scan'), `<img class="shot" src="${url}" alt=""><div class="wait" role="status"><i></i>${t('reading')}</div><button class="btn" data-do="shut">${t('stop')}</button>`,
+      () => {}, () => { job.abort(); URL.revokeObjectURL(url); });
+    let got;
+    try {
+      const small = await shrink(url).catch(() => file);
+      got = await ask.json(question(), { images: [small], signal: job.signal });
+    } catch (e) {
+      const code = (e && e.code) || '';
+      if (code === 'cancelled' || job.signal.aborted) return;
+      shut();
+      if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed', 'images_unavailable'].includes(code)) { ask = null; render(); return; }
+      say(t(code === 'rate_limited' ? 'errLimit' : code === 'image_rejected' ? 'errPhoto' : 'errScan'));
+      return;
+    }
+    if (job.signal.aborted) return;
+    shut();
+    const sure = known(got && got.cards);
+    take(sure, known(got && got.unsure).filter((k) => !sure.includes(k)));
+  }
+
+  /* ---------- wiring ---------- */
+  function showTab() { $('seat-' + S.cur).scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  function flip(to) {
+    points = to === undefined ? !points : to;
+    render();
+    scrollTo(0, 0);
+  }
+  function newRound() {
+    if (!S.pile.length && !S.seats.some((s) => s.hand.length)) return;
+    undoable(() => { for (const s of S.seats) s.hand = []; S.pile = []; S.cur = 0; points = false; }, () => t('cleared'));
+    scrollTo(0, 0);
+  }
+  function act(what) {
+    if (what === 'flip') flip();
+    if (what === 'scan') openScan();
+    if (what === 'again') newRound();
+    if (what === 'pile') { S.cur = 'pile'; flip(false); showTab(); }
+    if (what === 'clear') { const i = S.cur; undoable(() => { S.seats[i].hand = []; points = false; }, () => t('handCleared', { name: seatName(i) })); }
+  }
+  $('seats').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.id === 'add') { S.seats.push({ name: null, hand: [] }); S.cur = S.seats.length - 1; points = false; }
+    else {
+      const i = b.dataset.i === 'pile' ? 'pile' : +b.dataset.i;
+      if (i === S.cur && i !== 'pile') { openSeat(i); return; }
+      S.cur = i;
+    }
+    hush(); render();
+    $('seat-' + S.cur).focus({ preventScroll: true });
+    showTab();
+  });
+  $('deck').addEventListener('click', (e) => { const b = e.target.closest('.tile'); if (b) tap(b.dataset.k); });
+  $('dock').addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) act(b.dataset.do); });
+  $('sheet').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.pick) openPick(b.dataset.pick);
+    else act(b.dataset.do);
+  });
+  $('scan').onclick = openScan;
+  $('again').onclick = newRound;
+  $('set').onclick = openSettings;
+  let width = innerWidth;
+  addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; fit($('deck')); } });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fit($('deck')));
+
+  /* The Android app asks this when the back button is pressed: true means it was used up here. */
+  window.appBack = () => {
+    if (eye && eye.close()) return true;
+    if (dlg.open) { shut(); return true; }
+    if (points) { flip(false); return true; }
+    return false;
+  };
+
+  /* ---------- start ---------- */
+  if (window.FR.reader) {
+    eye = window.FR.reader({
+      t, tile, fit, take,
+      /* The cards that may turn up, by all their names, and the words on cards that are not names. */
+      names: () => known(Object.keys(CARDS)).filter((k) => CARDS[k].s !== 'item').flatMap((k) => ['en', 'de'].map((l) => [k, CARDS[k][l].replace(/\|/g, '')])),
+      other: () => ['en', 'de'].flatMap((l) => Object.values(TEXT[l].suits)).concat('Bonus', 'Penalty', 'Strafe'),
+      has: (k) => where(k) === S.cur,
+      /* With these in the hand: how many cards it still needs, and how many it has room for. The pile takes any number. */
+      space: (list) => {
+        if (S.cur === 'pile') return { need: Infinity, room: Infinity };
+        const { min, max } = sizeOf(S.cur, list), n = cardsOf(S.cur).length + list.length;
+        return { need: min - n, room: max - n };
+      },
+    });
+  }
+  const hot = window.claude && window.claude.hot;
+  function start(kept) {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(STORE)); } catch (e) { /* nothing saved */ }
+    S = clean(kept && kept.seats ? kept : saved);
+    render();
+    findClaude();
+    if (web && web.apple && !web.home && !saved) say(t('homeTip'), t('homeHow'), openHome);
+  }
+  if (hot && hot.snapshot) hot.snapshot(() => S);
+  if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || null);
+})();

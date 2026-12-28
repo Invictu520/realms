@@ -1,0 +1,35 @@
+/* The camera screen of the installed app. */
+#eye { width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: none; margin: 0; border-radius: 0; background: #000; overflow: hidden; }
+#eye[open] { display: flex; flex-direction: column; animation: none; }
+#eye .view { position: relative; flex: 1; overflow: hidden; background: #0f0c0e; }
+#eye video, #eye canvas, #eye img, #eye .marks { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#eye img { object-fit: contain; background: #0f0c0e; }
+#eye .marks { pointer-events: none; }
+#eye .marks polygon { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; opacity: 0; animation: seen 1.6s ease-out; }
+#eye .marks.keep polygon { animation: none; opacity: 1; }
+@keyframes seen { from { opacity: 1; } 60% { opacity: 1; } to { opacity: 0; } }
+#eye .round { position: absolute; top: max(10px, env(safe-area-inset-top, 0px)); right: 10px; width: 48px; height: 48px; display: grid; place-items: center; border: 0; border-radius: 50%; background: #1d191cb3; color: #fff; }
+#eye .round[data-do=light] { right: auto; left: max(10px, env(safe-area-inset-left, 0px)); }
+#eye .round[aria-pressed=true] { background: #fff; color: #1d191c; }
+#eye .panel { flex: none; display: grid; gap: 10px; padding: 10px var(--right) max(10px, env(safe-area-inset-bottom, 0px)) var(--left); background: var(--bg); }
+#eye .panel p { display: flex; align-items: center; min-height: 46px; font-size: 18px; line-height: 1.25; font-weight: 600; }
+#eye.busy .panel p::before {
+  content: ''; flex: none; width: 20px; height: 20px; margin-inline-end: 12px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--ink);
+  animation: spin 1s linear infinite;
+}
+#eye .tiles { min-height: 62px; max-height: 30vh; overflow-y: auto; }
+#eye .tile { min-height: 62px; }
+#eye .tile.free { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+#eye .tile.new { animation: pop .2s ease-out; }
+#eye .row .btn { flex: 1 1 0; padding: 0 10px; }
+#eye .btn:disabled { opacity: .4; }
+#eye .round:focus-visible { outline-color: #fff; }
+@media (orientation: landscape) and (max-height: 620px) {
+  #eye[open] { flex-direction: row; }
+  #eye .panel { width: min(380px, 50vw); align-content: end; overflow-y: auto; padding-left: var(--gut); }
+  #eye .tiles { max-height: none; gap: 3px; }
+  #eye .tile { font-size: 14px; line-height: 14px; padding: 2px 3px 5px 5px; }
+  #eye .tile .num { font-size: 25px; line-height: 26px; }
+  #eye .tile .nm.tight { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) { #eye .marks polygon { opacity: 1; } }

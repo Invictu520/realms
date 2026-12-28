@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Realms Scorer</title>
+<!-- web: left out of the Android app -->
+<meta name="description" content="Punkte zählen für das Kartenspiel Fantastische Reiche: Karten scannen oder antippen. Score calculator for the card game Fantasy Realms.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Realms Scorer">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171417" media="(prefers-color-scheme: dark)">
+<!-- /web -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="scan/camera.css">
+</head>
+<body>
+<header id="top">
+  <h1 id="title">Fantasy Realms</h1>
+  <button class="tool" id="scan" hidden><svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.4"/></svg></button>
+  <button class="tool" id="again"><svg class="i" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.2 3.6v4.2h4.2"/></svg></button>
+  <button class="tool" id="set"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+</header>
+<nav id="seats" role="tablist"></nav>
+<main>
+  <section id="deck"></section>
+  <section id="sheet"></section>
+</main>
+<footer id="dock"></footer>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="cards.js"></script>
+<script src="engine.js"></script>
+<script src="text.js"></script>
+<script src="scan/camera.js"></script>
+<!-- web --><script src="web.js"></script><!-- /web -->
+<script src="app.js"></script>
+</body>
+</html>

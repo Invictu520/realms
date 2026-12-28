@@ -1,0 +1,9 @@
+# tools and results of the Android build
+android/out/
+android/.tools/
+__pycache__/
+# the key that signs the Android app never belongs in here
+*.p12
+*.pass
+*.jks
+*.keystore
