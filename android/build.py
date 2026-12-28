@@ -1,7 +1,7 @@
 """Builds the Android app from docs/ and this folder:  python android/build.py
 
 Needs Python 3.9+ and a JDK (17 or 21). The first run downloads the other tools from GitHub: Google's bundletool, and Apktool for its
-aapt2. The result is android/out/realms-scorer.apk.
+aapt2. The result goes to docs/realms-scorer.apk, where the website offers it for download.
 
 The app is signed with key.p12 and key.pass from the folder named in the environment variable REALMS_KEY, or else from android/. If there
 is no key, a new one is made. Android accepts an update only if it is signed with the same key as the app on the phone.
@@ -57,7 +57,7 @@ def tools():
 def page():
     """The page from docs/, without the parts that only a browser needs."""
     www = OUT / 'assets/www'
-    shutil.copytree(HERE.parent / 'docs', www, ignore=shutil.ignore_patterns('icons', 'web.js', 'sw.js', 'manifest.webmanifest', '.nojekyll'))
+    shutil.copytree(HERE.parent / 'docs', www, ignore=shutil.ignore_patterns('icons', 'web.js', 'sw.js', 'manifest.webmanifest', '.nojekyll', '*.apk'))
     index = (www / 'index.html').read_text(encoding='utf8')
     index, blocks = re.subn(r'<!-- web\b.*?<!-- /web -->\n', '', index, flags=re.S)
     assert blocks == 2 and 'web.js' not in index and 'manifest' not in index
@@ -96,7 +96,9 @@ def main():
     store, word = key()
     run('javac', '-cp', bundletool, '-d', OUT / 'sign', HERE / 'tools/Sign.java')
     run('java', '-cp', os.pathsep.join([str(bundletool), str(OUT / 'sign')]), 'Sign', OUT / 'unsigned.apk', OUT / 'realms-scorer.apk', store, word)
-    print('done:', OUT / 'realms-scorer.apk', f'({(OUT / "realms-scorer.apk").stat().st_size / 1e6:.1f} MB)')
+    result = HERE.parent / 'docs/realms-scorer.apk'
+    shutil.copyfile(OUT / 'realms-scorer.apk', result)
+    print('done:', result, f'({result.stat().st_size / 1e6:.1f} MB)')
 
 
 if __name__ == '__main__':

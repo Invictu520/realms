@@ -3,7 +3,7 @@
 Punkte zählen für das Kartenspiel *Fantastische Reiche* (*Fantasy Realms*): Handkarten mit der Kamera scannen oder antippen, und die App rechnet Punkte und Rangliste aus. Läuft auf iPhone, iPad und Android, auf Deutsch und Englisch und auch ohne Internet.
 
 - **iPhone, iPad und Android:** [Web-App öffnen](https://invictu520.github.io/realms/)
-- **Android als APK:** [Neueste Version laden](https://github.com/Invictu520/realms/releases/latest/download/realms-scorer.apk)
+- **Android als APK:** [Version 1.2 laden](https://invictu520.github.io/realms/realms-scorer.apk)
 
 [English version below](#in-english)
 
@@ -19,7 +19,7 @@ Der Kartenscan braucht iOS 16.4 oder neuer.
 
 ### Android
 
-1. Die [APK](https://github.com/Invictu520/realms/releases/latest/download/realms-scorer.apk) laden und öffnen (ab Android 8).
+1. Die [APK](https://invictu520.github.io/realms/realms-scorer.apk) laden und öffnen (ab Android 8).
 2. Wenn Android fragt, dem Browser das Installieren von Apps erlauben.
 
 Ohne APK geht es auch: die Web-App in Chrome öffnen und im Menü „App installieren“ wählen.
@@ -34,11 +34,11 @@ Ohne APK geht es auch: die Web-App in Chrome öffnen und im Menü „App install
 
 | Ordner | Inhalt |
 |---|---|
-| `docs/` | Die App selbst. Genau diese Dateien liegen auf der Webseite. |
+| `docs/` | Die App selbst. Genau diese Dateien liegen auf der Webseite, auch die APK. |
 | `reader/` | Quelltext des Kartenlesers, wird zu `docs/scan/worker.js`. |
 | `android/` | Die Hülle, die aus `docs/` eine Android-App macht. |
 
-Nach Änderungen in `docs/` oder `reader/` einmal `python update.py` ausführen, sonst bemerken installierte Web-Apps die neue Version nicht. `python android/build.py` baut die APK.
+Nach Änderungen in `docs/` oder `reader/` einmal `python update.py` ausführen, sonst bemerken installierte Web-Apps die neue Version nicht. `python android/build.py` baut die APK neu.
 
 ## Herkunft
 
@@ -51,6 +51,6 @@ Kartendaten und Regeln stützen sich auf [Fantasy Realms Scoring](https://github
 Score calculator for the card game *Fantasy Realms*. Scan your hand with the camera or tap the cards, and the app works out points and ranking. It runs on iPhone, iPad and Android, in German and English, and also offline.
 
 - **iPhone and iPad:** open the [web app](https://invictu520.github.io/realms/) in Safari, tap Share, then “Add to Home Screen”.
-- **Android:** install the [APK](https://github.com/Invictu520/realms/releases/latest/download/realms-scorer.apk), or open the web app in Chrome and choose “Install app”.
+- **Android:** install the [APK](https://invictu520.github.io/realms/realms-scorer.apk), or open the web app in Chrome and choose “Install app”.
 
 Unofficial fan project, not affiliated with WizKids or Strohmann Games.

@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 DOCS = HERE / 'docs'
 READER = ['scan/find.onnx', 'scan/letters.txt', 'scan/ort.wasm', 'scan/read.onnx', 'scan/worker.js']   # fetched for scanning only
-SKIP = {'sw.js', '.nojekyll', 'scan/onnxruntime-notices.txt'}
+SKIP = {'sw.js', '.nojekyll', 'realms-scorer.apk', 'scan/onnxruntime-notices.txt'}                          # not kept for offline use
 
 
 def text(path):
