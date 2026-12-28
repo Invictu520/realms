@@ -42,7 +42,9 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .outsider { --c: var(--outsider); --t: #2e1c00; } .undead { --c: var(--undead); --t: #fff; } .item { --c: var(--item); --t: #fff; }
 
 /* header */
-#top { display: flex; align-items: center; gap: 2px; padding: max(6px, env(safe-area-inset-top, 0px)) var(--right) 0 var(--left); }
+/* It scrolls away like the rest. "sticky" is for iPhones with iOS 26 or later: they colour the strip with the clock after whatever is fixed
+   at the top edge, and without this it changes whenever a dialog or the camera opens. */
+#top { position: sticky; top: -100vh; background: var(--bg); display: flex; align-items: center; gap: 2px; padding: max(6px, env(safe-area-inset-top, 0px)) var(--right) 0 var(--left); }
 h1 { --wide: 6.2; flex: 1; font: 700 27px/1.05 'Grenze Gotisch', Grenze, serif; font-size: min(27px, calc((100vw - 2 * var(--gut) - 184px) / var(--wide))); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 h1:lang(de) { --wide: 7.7; }                      /* so many times as wide as high; it shares the line with four buttons */
 .tool { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; }
@@ -104,6 +106,9 @@ main { flex: 1; }
 }
 .slot.out { background: none; color: var(--soft); box-shadow: inset 0 0 0 2px var(--c); text-decoration: line-through; }
 .slot.free { box-shadow: inset 0 0 0 1px var(--line); }
+/* counts as another suit: --n is its colour */
+.turned.slot, .turned .chip { background: linear-gradient(var(--c) 72%, var(--bg) 0 calc(72% + 2px), var(--n) 0); padding-bottom: .6em; }
+.turned.slot.out, .turned.out .chip { background: linear-gradient(transparent 72%, var(--n) 0); }
 #dock .sum { flex: none; display: flex; flex-direction: column; align-items: flex-end; min-width: 58px; }
 #dock .sum .num { font-size: 36px; line-height: 32px; }
 #dock .sum span:last-child { display: flex; align-items: center; font-size: 15px; line-height: 20px; font-weight: 600; }

@@ -3,7 +3,7 @@
 Punkte zählen für das Kartenspiel *Fantastische Reiche* (*Fantasy Realms*): Handkarten mit der Kamera scannen oder antippen, und die App rechnet Punkte und Rangliste aus. Läuft auf iPhone, iPad und Android, auf Deutsch und Englisch und auch ohne Internet.
 
 - **iPhone, iPad und Android:** [Web-App öffnen](https://invictu520.github.io/realms/)
-- **Android als APK:** [Version 1.4 laden](https://invictu520.github.io/realms/realms-scorer.apk)
+- **Android als APK:** [Version 1.5 laden](https://invictu520.github.io/realms/realms-scorer.apk)
 
 [English version below](#in-english)
 

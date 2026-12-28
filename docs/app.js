@@ -330,7 +330,12 @@
     }
   }
 
-  const slot = (c) => `<span class="slot ${c.suit}${c.out ? ' out' : ''}${shown.has(c.k) ? '' : ' new'}">${num(c.v)}</span>`;
+  /* A card keeps the colour that is printed on it. If it counts as another suit, a band in that colour runs below. */
+  function look(c, cls, o) {
+    const own = engine.suitOf(c.k, { extra: o.extra });
+    return `class="${cls} ${own}${c.out ? ' out' : ''}${c.suit === own ? '"' : ` turned" style="--n: var(--${c.suit})"`}`;
+  }
+  const slot = (c) => `<span ${look(c, shown.has(c.k) ? 'slot' : 'slot new', S.o)}>${num(c.v)}</span>`;
   let shown = new Set(Object.keys(CARDS));
   function drawDock() {
     fillDock();
@@ -384,7 +389,8 @@
       more = view ? `<p class="why"><b>${esc(effect(c.k, pick))}</b></p>` : `<button class="pick" data-pick="${c.k}"><span>${esc(effect(c.k, pick))}<small>${auto ? (r.busy ? t('thinking') : t('auto')) : t('manual')}</small></span>${ICON.down}</button>`;
     }
     if (c === hint) more = `<p class="note">${t('emptyPile')}</p><button class="btn quiet" data-do="pile">${t('addPile')}</button>`;
-    return `<li class="card ${c.suit}${c.out ? ' out' : ''}"><span class="chip num">${num(c.v)}</span><div><h3>${esc(nm(c.k))}</h3>` +
+    if (c.changed && c.suit !== suitOf(c.k)) why.push(esc(t('turned', { suit: suitName(c.suit), x: nm('bookOfChanges') })));
+    return `<li ${look(c, 'card', view || S.o)}><span class="chip num">${num(c.v)}</span><div><h3>${esc(nm(c.k))}</h3>` +
       `${why.map((w) => `<p class="why">${w}</p>`).join('')}${more}</div><span class="pts num">${num(c.points)}</span></li>`;
   }
   function drawSheet() {
@@ -511,7 +517,7 @@
         const { cards, items } = replay(r, h);
         return `<button class="play" data-id="${r.id}" data-seat="${h.seat}" aria-label="${esc(t('showHand', { name: who(h), n: num(h.total) }))}">` +
           `<span class="who">${done && won(list, h) ? ICON.crown : ''}<span>${esc(who(h))}</span></span>` +
-          `<span class="slots">${cards.concat(items).map((c) => `<span class="slot ${c.suit}${c.out ? ' out' : ''}">${num(c.v)}</span>`).join('')}</span><span class="num">${num(h.total)}</span></button>`;
+          `<span class="slots">${cards.concat(items).map((c) => `<span ${look(c, 'slot', r)}>${num(c.v)}</span>`).join('')}</span><span class="num">${num(h.total)}</span></button>`;
       }).join('') + '</div>';
   }
   function oneDay(day, rounds, unfolded) {

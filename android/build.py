@@ -17,7 +17,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION_CODE, VERSION_NAME = 5, '1.4'          # raise both for every new version
+VERSION_CODE, VERSION_NAME = 6, '1.5'          # raise both for every new version
 
 HERE = Path(__file__).resolve().parent
 OUT, TOOLS, KEY = HERE / 'out', HERE / '.tools', Path(os.environ.get('REALMS_KEY') or HERE)
