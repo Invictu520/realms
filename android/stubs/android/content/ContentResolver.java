@@ -1,0 +1,2 @@
+package android.content;
+public abstract class ContentResolver { public ContentResolver(Context c){} public final java.io.OutputStream openOutputStream(android.net.Uri u, String m) throws java.io.FileNotFoundException {return null;} public final android.database.Cursor query(android.net.Uri u, String[] p, String s, String[] a, String o){return null;} public void takePersistableUriPermission(android.net.Uri u, int f){} public void releasePersistableUriPermission(android.net.Uri u, int f){} }

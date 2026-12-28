@@ -11,7 +11,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 
-/** Lets the page use the camera, once the player has allowed it, and choose a photo. */
+/** Lets the page use the camera, once the player has allowed it, and choose a photo or a backup. */
 class Camera extends WebChromeClient {
     static final int ASK = 1, PHOTO = 2;
     private static final String[] VIDEO = { PermissionRequest.RESOURCE_VIDEO_CAPTURE };
@@ -74,7 +74,7 @@ class Camera extends WebChromeClient {
         return true;
     }
 
-    /** The player has chosen a photo, or gone back without one. */
+    /** The player has chosen a file, or gone back without one. */
     void photo(int result, Intent data) {
         ValueCallback<Uri[]> callback = chosen;
         chosen = null;

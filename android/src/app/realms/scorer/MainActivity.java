@@ -16,6 +16,7 @@ import android.widget.FrameLayout;
 public class MainActivity extends Activity implements View.OnApplyWindowInsetsListener, ValueCallback<String> {
     private WebView web;
     private Camera camera;
+    private Shelf shelf;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -33,6 +34,8 @@ public class MainActivity extends Activity implements View.OnApplyWindowInsetsLi
         camera = new Camera(this);
         web.setWebViewClient(new Files(this));
         web.setWebChromeClient(camera);
+        shelf = new Shelf(this, web);
+        web.addJavascriptInterface(shelf, "Shelf");      // only the app's own page is ever shown in here
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(page);
@@ -64,6 +67,7 @@ public class MainActivity extends Activity implements View.OnApplyWindowInsetsLi
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         if (request == Camera.PHOTO) camera.photo(result, data);
+        if (request == Shelf.ONCE || request == Shelf.ALWAYS) shelf.chosen(request, result, data);
     }
 
     /** Android 15 and later draw apps behind the system bars, so keep clear of bars, camera hole and keyboard. */
@@ -92,6 +96,7 @@ public class MainActivity extends Activity implements View.OnApplyWindowInsetsLi
 
     @Override
     protected void onDestroy() {
+        shelf.close();
         web.destroy();
         super.onDestroy();
     }

@@ -1,5 +1,5 @@
 /* Keeps the app on the device. Each store is named after what is in it, so an update replaces only what has changed. */
-const CORE = 'realms-core-da36e3db1a', READER = 'realms-reader-c8c20eeb4b';
+const CORE = 'realms-core-6deb83043e', READER = 'realms-reader-c8c20eeb4b';
 const FILES = ["LICENSES.txt", "app.js", "cards.js", "engine.js", "fonts.css", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512-maskable.png", "icons/icon-512.png", "index.html", "manifest.webmanifest", "scan/LICENSES.txt", "scan/camera.css", "scan/camera.js", "style.css", "text.js", "web.js"];
 const SCAN = ["scan/find.onnx", "scan/letters.txt", "scan/ort.wasm", "scan/read.onnx", "scan/worker.js"];
 

@@ -1,2 +1,2 @@
 package android.content;
-public class Intent { public static final String ACTION_VIEW = "android.intent.action.VIEW"; public Intent(String a, android.net.Uri u){} }
+public class Intent { public static final String ACTION_VIEW = "android.intent.action.VIEW", ACTION_CREATE_DOCUMENT = "android.intent.action.CREATE_DOCUMENT", CATEGORY_OPENABLE = "android.intent.category.OPENABLE", EXTRA_TITLE = "android.intent.extra.TITLE"; public static final int FLAG_GRANT_WRITE_URI_PERMISSION = 2; public Intent(String a){} public Intent(String a, android.net.Uri u){} public Intent addCategory(String c){return this;} public Intent setType(String t){return this;} public Intent putExtra(String n, String v){return this;} public android.net.Uri getData(){return null;} }

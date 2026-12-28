@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.realms.scorer">
-    <!-- Only the camera, for scanning cards. No internet permission: pictures, players and scores stay on the phone. -->
+    <!-- Only the camera, for scanning cards. No internet permission: pictures never leave the phone, players and scores
+         only when the player saves a backup somewhere else. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />

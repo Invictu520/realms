@@ -38,6 +38,8 @@
   let view = null;            /* the old round that is being drawn, if any */
   const web = window.FR.web;  /* set by the version for the home screen (web.js) */
 
+  const isCard = (k) => Object.prototype.hasOwnProperty.call(CARDS, k);
+  const isSuit = (s) => Object.prototype.hasOwnProperty.call(TEXT.en.suits, s);
   /* Accepts anything that was ever saved and keeps what makes sense. */
   function clean(raw) {
     const s = fresh();
@@ -45,18 +47,18 @@
     if (raw.lang === 'de' || raw.lang === 'en') s.lang = raw.lang;
     for (const k of Object.keys(s.o)) if (raw.o && typeof raw.o[k] === 'boolean') s.o[k] = raw.o[k];
     const seen = new Set();
-    const fine = (k) => CARDS[k] && inPlay(k, s.o) && !seen.has(k) && seen.add(k);
+    const fine = (k) => isCard(k) && inPlay(k, s.o) && !seen.has(k) && seen.add(k);
     s.seats = raw.seats.slice(0, MAX_SEATS).map((p) => ({
       name: p && typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 40) : null,
       hand: ((p && Array.isArray(p.hand) && p.hand) || []).filter((e) => e && fine(e.k)).map((e) => ({
         k: e.k,
         pick: !PICKERS.includes(e.k) ? null : e.pick === null ? null
-          : e.pick && CARDS[e.pick.card] ? { card: e.pick.card, ...(e.pick.suit ? { suit: String(e.pick.suit) } : {}) } : 'auto',
+          : e.pick && isCard(e.pick.card) ? { card: e.pick.card, ...(isSuit(e.pick.suit) ? { suit: e.pick.suit } : {}) } : 'auto',
       })),
       ...(p && Array.isArray(p.counted) ? { counted: p.counted.map(String) } : {}),       /* this hand is in the match history already */
     }));
     if (!s.seats.length) s.seats = fresh().seats;
-    s.pile = (Array.isArray(raw.pile) ? raw.pile : []).filter((k) => CARDS[k] && CARDS[k].s !== 'item' && fine(k));
+    s.pile = (Array.isArray(raw.pile) ? raw.pile : []).filter((k) => isCard(k) && CARDS[k].s !== 'item' && fine(k));
     s.cur = raw.cur === 'pile' && s.o.extra ? 'pile' : Math.min(Math.max(0, raw.cur | 0), s.seats.length - 1);
     s.seats.forEach(mendPicks);
     return s;
@@ -152,12 +154,13 @@
     if (at === null) go();
     else say(at === 'pile' ? t('heldDiscard', { card: nm(k) }) : t('held', { card: nm(k), name: seatName(at) }), t('move'), go);
   }
-  /* Runs a change that can be taken back from the message it leaves. */
-  function undoable(change, message) {
+  /* Runs a change that can be taken back from the message it leaves; "show" opens what the message is about. */
+  function undoable(change, message, show) {
     const before = JSON.stringify(S), old = [past, table];
     change();
     render();
-    say(message(), t('undo'), () => { S = clean(JSON.parse(before)); keep(...old); render(); });
+    if (show) show();
+    say(message(), t('undo'), () => { S = clean(JSON.parse(before)); keep(...old); render(); if (show && dlg.open) show(); });
   }
 
   /* ---------- match history: keeping the rounds ----------
@@ -185,7 +188,7 @@
   }
   /* Sets both and saves what is new. */
   function keep(rounds, open) {
-    if (rounds !== past) { past = rounds; savePast(); }
+    if (rounds !== past) { past = rounds; savePast(); clearTimeout(soon); soon = setTimeout(flush, 2000); }
     if (open === table) return;
     table = open;
     try { if (open) localStorage.setItem(TABLE, JSON.stringify(open)); else localStorage.removeItem(TABLE); } catch (e) { /* as above */ }
@@ -205,14 +208,14 @@
     }
   }
   function cleanRound(r) {
-    if (!r || !Number.isFinite(r.at) || !Array.isArray(r.hands)) return null;
+    if (!r || !(r.at > 0 && r.at < 8e15) || !Array.isArray(r.hands)) return null;       /* 8e15: later than that there are no dates */
     const hands = r.hands.filter((h) => h && Array.isArray(h.cards) && Number.isFinite(h.total)).map((h) => ({
       name: typeof h.name === 'string' && h.name ? h.name.slice(0, 40) : null, seat: Math.max(0, h.seat | 0), total: h.total, base: +h.base || 0,
-      cards: h.cards.filter((c) => Array.isArray(c) && CARDS[c[0]]).map(([k, card, suit]) => (CARDS[card] ? [k, card, ...(TEXT.en.suits[suit] ? [suit] : [])] : [k])),
+      cards: h.cards.filter((c) => Array.isArray(c) && isCard(c[0])).map(([k, card, suit]) => (isCard(card) ? [k, card, ...(isSuit(suit) ? [suit] : [])] : [k])),
     })).filter((h) => h.cards.length);
     if (!hands.length) return null;
     return { id: Number.isFinite(r.id) ? r.id : r.at, at: r.at, players: Math.max(hands.length, r.players | 0), extra: !!r.extra, deluxe: !!r.deluxe,
-      pile: (Array.isArray(r.pile) ? r.pile : []).filter((k) => CARDS[k]), hands };
+      pile: (Array.isArray(r.pile) ? r.pile : []).filter(isCard), hands };
   }
 
   /* The round on the table is over. Hands that stay where they are must not count again in the next one. */
@@ -457,12 +460,13 @@
     open(t('settings'), `<div><h3>${t('language')}</h3><div class="seg"><button data-lang="de" aria-pressed="${lang() === 'de'}">Deutsch</button><button data-lang="en" aria-pressed="${lang() === 'en'}">English</button></div></div>` +
       `<div><h3>${t('inPlay')}</h3>${sw('promo', 'promo', 'promoSub')}${S.o.promo ? sw('deluxe', 'deluxe', 'deluxeSub') : ''}${sw('extra', 'extra', 'extraSub')}${sw('items', 'items', 'itemsSub')}</div>` +
       `<div><h3>${t('history')}</h3><label class="sw"><span>${t('historyOn')}<small>${S.o.history || !past.length ? t('historySub') : many('historyOff', past.length)}</small></span><input type="checkbox" id="opt-history" data-opt="history" ${S.o.history ? 'checked' : ''}></label>` +
-      `${past.length ? `<div class="row"><button class="btn quiet" data-do="wipe">${t('wipe')}</button></div>` : ''}</div>` +
+      `${S.o.history || past.length ? tools(S.o.history) : ''}</div>` +
       (web && !web.home ? `<button class="btn" data-do="home">${t('home')}</button>` : '') + `<button class="btn quiet" data-do="reset">${t('reset')}</button><p class="fine">${t('about')}${eye ? ' ' + t('aboutEye') : ''}</p>`,
     (b) => {
       if (b.dataset.lang) { S.lang = b.dataset.lang; render(); openSettings(); }
       if (b.dataset.do === 'home') openHome();
       if (b.dataset.do === 'wipe') openWipe(openSettings);
+      if (b.dataset.do === 'backup') openBackup(openSettings);
       if (b.dataset.do === 'reset') { shut(); undoable(() => { finishNow(); S = { ...fresh(), lang: S.lang, o: S.o }; R = []; points = false; }, () => t('resetDone')); }
     });
     for (const box of dlg.querySelectorAll('[data-opt]')) {
@@ -533,7 +537,7 @@
     if (!unfolded) unfolded = new Set([...days.keys()].slice(0, 1));
     const again = () => openHistory(unfolded, dlg.scrollTop);
     open(t('history'), days.size ? `<p class="hint">${t('tapHand')}</p>` + [...days].map(([day, rounds]) => oneDay(day, rounds, unfolded.has(day))).join('') +
-      (past.length ? `<div class="row"><button class="btn quiet" data-do="wipe">${t('wipe')}</button></div>` : '') : `<p class="empty">${t('pastEmpty')}</p>`,
+      due() + tools(true) : `<p class="empty">${t('pastEmpty')}</p>${loader()}`,
     (b) => {
       const at = dlg.scrollTop, back = () => openHistory(unfolded, at);
       if (b.dataset.day) {
@@ -543,6 +547,7 @@
         dlg.querySelector(`[data-day="${day}"]`).focus({ preventScroll: true });
       }
       if (b.dataset.do === 'wipe') openWipe(back);
+      if (b.dataset.do === 'backup') openBackup(back);
       if (b.dataset.id) openHand([...past, table].find((r) => r && r.id === +b.dataset.id), +b.dataset.seat, back);
       if (b.dataset.del) {
         const old = past;
@@ -551,6 +556,7 @@
         say(t('delDone'), t('undo'), () => { keep(old, table); if (dlg.open) again(); });
       }
     });
+    listen();
     dlg.scrollTop = top || 0;
   }
   /* One hand of an old round, card by card. */
@@ -565,13 +571,114 @@
     sync();
     const line = Date.now() - 30 * 864e5, young = past.filter((r) => r.at >= line), old = past.length - young.length;
     open(t('wipe'), `<p>${t('wipeAsk')}</p>${old && young.length ? `<button class="btn" data-do="old">${many('wipeOld', old)}</button>` : ''}` +
-      `<button class="btn" data-do="all">${many('wipeAll', past.length)}</button><button class="btn quiet" data-do="back">${t('wipeNo')}</button>`,
+      `${safe.auto ? `<p class="fine">${t('wipeAuto')}</p>` : ''}<button class="btn" data-do="all">${many('wipeAll', past.length)}</button><button class="btn quiet" data-do="back">${t('wipeNo')}</button>`,
     (b) => {
       const before = past, some = b.dataset.do === 'old';
       shut();
       keep(some ? young : [], table);
       say(some ? many('oldGone', old) : t('allGone'), t('undo'), () => keep([...before, ...past.filter((r) => !before.includes(r))], table));
     }, null, back);
+  }
+
+  /* ---------- backup: everything in one file ----------
+     The file can lie anywhere and be loaded on another device. The Android app writes into a chosen file by itself after every round.
+     A web page may not do that; there the share menu of the phone passes the file on. */
+  const SAFE = 'fantasy-realms-backup', shelf = window.Shelf || null;
+  let safe = { at: 0, mark: 0, auto: false, bad: false, where: '' };    /* the last backup: when, of which state, by itself, failed, into which file */
+  let soon = 0, loud = false;                                           /* loud: somebody is waiting for an answer */
+  const sent = {};                                                      /* what is just being written */
+  function note(change) {
+    safe = { ...safe, ...change };
+    try { localStorage.setItem(SAFE, JSON.stringify(safe)); } catch (e) { /* as above */ }
+  }
+  /* A number that changes with the history. */
+  const mark = () => [...JSON.stringify([past.map((r) => r.id), table])].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
+  const pack = () => `{"app":"Realms Scorer","backup":1,"saved":${JSON.stringify(new Date())},\n"game":${JSON.stringify(S)},\n"table":${JSON.stringify(table)},\n` +
+    `"history":[\n${past.map((r) => JSON.stringify(r)).join(',\n')}\n]}\n`;
+  const fileName = () => `realms-scorer-${new Date(Date.now() - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 10)}.txt`;
+
+  function backUp() {
+    loud = true;
+    if (shelf) { if (safe.auto) send('always'); else shelf.choose(fileName(), false); return; }
+    const file = new File([pack()], fileName(), { type: 'text/plain' }), state = mark();
+    const done = () => { note({ at: Date.now(), mark: state }); refresh(); say(t('backupDone')); };
+    const download = () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+      done();
+    };
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file] }).then(done, (e) => { if (e.name !== 'AbortError') download(); });
+    } else download();
+  }
+  function send(which) {
+    sent[which] = { at: Date.now(), mark: mark() };
+    shelf.write(pack(), which === 'always');
+  }
+  /* The backup that runs by itself: after every round, and when the app is left. */
+  function flush() { if (shelf && safe.auto && !sent.always && mark() !== safe.mark) send('always'); }
+  /* The Android app has an answer: a place was chosen ("once", "always") or not ("none"), a backup was "saved" or "failed". */
+  window.appNews = () => {
+    for (let n = shelf.news(); n; n = shelf.news()) {
+      const [head, where] = n.split('\n'), [what, which] = head.split(' ');
+      const first = !safe.bad, state = sent[which];
+      if (what === 'once' || what === 'always') {
+        if (what === 'always') note({ auto: true, bad: false, where: '' });
+        loud = true;
+        send(what);
+      } else if (which) delete sent[which];
+      if (what === 'saved') note({ ...state, bad: false, ...(which === 'always' ? { where } : {}) });
+      if (what === 'failed' && which === 'always' && safe.auto) note({ bad: true });
+      refresh();
+      if (what === 'saved' && loud) say(where ? t('backupIn', { x: where }) : t('backupDone'));
+      if (what === 'failed' && (loud || first)) say(t(loud ? 'backupNo' : 'autoSaveNo'), ...(loud ? [] : [t('backup'), () => openBackup()]));
+      if (what === 'saved' || what === 'failed' || what === 'none') loud = false;
+      if (what === 'saved') flush();
+    }
+  };
+
+  /* Loads a backup. A device without anything of its own takes over all of it, any other one the rounds that it does not have yet. */
+  async function restore(file) {
+    const b = file.size < 2e7 ? parse(await file.text().catch(() => '')) : null;
+    if (!b || b.app !== 'Realms Scorer' || !Array.isArray(b.history)) { say(t('loadNo')); return; }
+    sync();
+    const open = cleanRound(b.table), rounds = b.history.map(cleanRound).filter(Boolean);
+    if (!past.length && !table && !S.pile.length && !S.seats.some((s) => s.name || s.hand.length)) {
+      const n = rounds.length + (open ? 1 : 0);
+      undoable(() => { S = clean(b.game); S.o.history = true; R = []; keep(rounds, open); }, () => (n ? many('loaded', n) : t('loadedGame')), () => openHistory());
+      note({ at: Date.parse(b.saved) || 0, mark: mark() });
+      return;
+    }
+    const own = new Set([...past, table].map((r) => r && r.id)), more = [...rounds, open].filter((r) => r && !own.has(r.id));
+    if (!more.length) { say(t('loadedAll')); return; }
+    undoable(() => keep([...past, ...more].sort((x, y) => x.at - y.at), table), () => many('loaded', more.length), () => openHistory());
+  }
+  const loader = () => `<span class="btn file">${t('backupLoad')}<input type="file" id="backup-file" accept="text/plain,.txt" aria-label="${t('backupLoad')}"></span>`;
+  function listen() { const box = $('backup-file'); if (box) box.onchange = () => { if (box.files[0]) restore(box.files[0]); box.value = ''; }; }
+
+  const tools = (save) => `<div class="row">${save ? `<button class="btn quiet" data-do="backup">${t('backup')}</button>` : ''}${past.length ? `<button class="btn quiet" data-do="wipe">${t('wipe')}</button>` : ''}</div>`;
+  function lastBackup() {
+    if (!safe.at) return t('backupNever');
+    const n = [...past, table].filter((r) => r && r.at > safe.at).length;
+    return t('backupLast', { x: `${dayName(safe.at)}, ${clock(safe.at)}` }) + (n && !safe.auto ? ' ' + many('backupNew', n) : '');
+  }
+  /* A line in the history for those who make backups and have new rounds since, or whose automatic backup fails. */
+  const due = () => (safe.auto ? safe.bad : safe.at && [...past, table].some((r) => r && r.at > safe.at)) ? `<p class="fine">${safe.auto ? t('autoSaveNo') : lastBackup()}</p>` : '';
+  function refresh() { if ($('backup')) openBackup(goBack); }
+  function openBackup(back) {
+    const apple = web && web.apple;
+    open(t('backup'), `<p id="backup">${t('backupWhat', { x: t(apple ? 'cloudApple' : 'cloud') })}</p>` +
+      (shelf ? `<label class="sw"><span>${t('autoSave')}<small>${!safe.auto ? t('autoSaveOff') : safe.bad ? t('autoSaveBad') : safe.where ? esc(t('autoSaveOn', { x: safe.where })) : t('autoSaveAt')}</small></span><input type="checkbox" id="opt-auto" ${safe.auto ? 'checked' : ''}></label>` : '') +
+      `<p class="fine">${lastBackup()}</p><button class="btn main" data-do="save">${t('backupNow')}</button>${apple ? `<p class="fine">${t('backupApple')}</p>` : ''}${loader()}`,
+    (b) => { if (b.dataset.do === 'save') backUp(); }, null, back);
+    listen();
+    if (shelf) $('opt-auto').onchange = (e) => {
+      if (e.target.checked) { e.target.checked = false; shelf.choose('realms-scorer.txt', true); return; }
+      shelf.forget();
+      note({ auto: false, bad: false, where: '' });
+      refresh();
+    };
   }
 
   /* The version for the home screen: how to get it there. */
@@ -734,6 +841,7 @@
   $('again').onclick = newRound;
   $('log').onclick = () => openHistory();
   $('set').onclick = openSettings;
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
   let width = innerWidth;
   addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; fit($('deck')); } });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fit($('deck')));
@@ -769,7 +877,9 @@
     S = clean(kept && kept.seats ? kept : saved);
     sync();
     if (S.o.history) table = cleanRound(parse(read(TABLE)));
+    safe = { ...safe, ...parse(read(SAFE)) };
     render();
+    if (shelf) { window.appNews(); if (safe.auto) flush(); else shelf.forget(); }
     findClaude();
     if (web && web.apple && !web.home && !saved) say(t('homeTip'), t('homeHow'), openHome);
   }
